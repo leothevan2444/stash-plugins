@@ -1,0 +1,7 @@
+.venv/
+.local/
+_site/
+dev/.env
+__pycache__/
+*.py[cod]
+node_modules/

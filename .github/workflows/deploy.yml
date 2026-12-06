@@ -4,6 +4,12 @@ on:
   push:
       paths:
       - 'plugins/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'requirements-dev.txt'
+      - 'Makefile'
+      - 'build_site.sh'
+      - '.github/workflows/deploy.yml'
       branches:
       - main
   # Allows you to run this workflow manually from the Actions tab
@@ -23,9 +29,14 @@ jobs:
       uses: actions/checkout@v6
       with:
         fetch-depth: '0'
-    - run: |
-        chmod +x build_site.sh
-        ./build_site.sh _site/${{ github.ref_name }}
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+    - uses: actions/setup-node@v6
+      with:
+        node-version: '24'
+    - run: make setup
+    - run: make check test build
     - uses: actions/upload-pages-artifact@v5
 
   deploy:

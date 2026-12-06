@@ -1,24 +1,38 @@
-# Template for creating Stash plugins source index
+# Stash Plugins
 
-This template allows you to create a new repository with a few clicks with preconfigured GitHub action to publish your plugins source index. 
-_This assumes you already know how to create plugins for Stash. If you don't, first read [this](https://docs.stashapp.cc/in-app-manual/plugins/#creating-plugins)._
+A third-party Stash plugin source created from [stashapp/plugins-repo-template](https://github.com/stashapp/plugins-repo-template).
 
-## How to use it?
+Plugin source URL (available after GitHub Pages is enabled and deployment succeeds):
 
-1. Click **Use this template** > **Create a new repository**. 
-1. Choose a repository name and click **Create repository**.
-1. Open **Settings** and head to **Pages**.
-1. Under Build and deployment select the Source as GitHub Actions.
+```text
+https://leothevan2444.github.io/stash-plugins/main/index.yml
+```
 
-Now add your plugins to [plugins](/plugins) directory and they will be automatically published to the source index.
+Add this URL in **Settings → Plugins → Available Plugins** in Stash. This repository currently has no plugins, so the index is an empty list.
 
-Source index URL: [`https://<your-username>.github.io/<repository-name>/main/index.yml`](https://<your-username>.github.io/<repository-name>/main/index.yml)
+## Local development
 
-## Share your plugins
+Requirements: Python 3.10+ with venv/pip, Node.js 24, Make, Git, Docker Engine, and Docker Compose v2.20+.
 
-- [Create a new topic](https://discourse.stashapp.cc/t/-/33) for your plugin on the community forum.
-- [Add your source index to the list](https://discourse.stashapp.cc/t/-/122) on the Stash community forum.
+```bash
+make setup
+make dev
+```
 
-## License
+Open `http://127.0.0.1:9998` in your browser and complete the initial setup for the development instance.
 
-The default license is set to [AGPL-3.0](/LICENCE). Before publishing any plugins you can change it.
+```bash
+make check test build  # Validate metadata, script syntax, and packaging
+make accept            # Start the separate installation test instance
+make down              # Stop this project's services and preserve local data
+```
+
+Place each plugin at `plugins/<id>/<id>.yml`. After editing its source, click **Reload Plugins** in Stash. For UI plugins, also refresh the browser.
+
+See the [local development guide](docs/development.md) for detailed steps, directory conventions, service addresses, and troubleshooting.
+
+## Publishing
+
+In the GitHub repository, set **Settings → Pages → Source** to **GitHub Actions**. Pushing plugin or build changes to `main` triggers validation and publishes `_site/`. You can also run the Deploy workflow manually.
+
+Default license: [AGPL-3.0](LICENCE).

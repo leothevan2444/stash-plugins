@@ -1,0 +1,61 @@
+name: stash-plugins-local
+
+x-stash: &stash
+  image: ${STASH_IMAGE:-stashapp/stash:v0.32.0}
+  user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+  environment:
+    HOME: /config
+    USER: stash-dev
+    STASH_CONFIG_FILE: /config/config.yml
+    STASH_STASH: /data/
+    STASH_GENERATED: /config/generated/
+    STASH_METADATA: /config/metadata/
+    STASH_CACHE: /config/cache/
+    STASH_BLOBS: /config/blobs/
+    STASH_PORT: "9999"
+    TZ: Asia/Shanghai
+  working_dir: /config
+  healthcheck:
+    test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:9999/']
+    interval: 5s
+    timeout: 3s
+    retries: 10
+  logging:
+    driver: json-file
+    options:
+      max-size: 5m
+      max-file: "2"
+
+services:
+  stash-dev:
+    <<: *stash
+    ports:
+      - "127.0.0.1:${DEV_PORT:-9998}:9999"
+    volumes:
+      - ../.local/dev:/config
+      - ../plugins:/config/plugins/local:ro
+      - ../.local/media:/data:ro
+
+  stash-accept:
+    <<: *stash
+    profiles: [acceptance]
+    ports:
+      - "127.0.0.1:${ACCEPT_PORT:-9996}:9999"
+    volumes:
+      - ../.local/accept:/config
+      - ../.local/media:/data:ro
+
+  source:
+    image: python:3.12.8-alpine
+    profiles: [acceptance]
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    command: [python, -m, http.server, "8080", --directory, /site]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/main/index.yml', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    ports:
+      - "127.0.0.1:${SOURCE_PORT:-9997}:8080"
+    volumes:
+      - ../_site:/site:ro

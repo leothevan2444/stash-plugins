@@ -1,0 +1,28 @@
+name: Check plugins
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: make setup
+      - run: make check test build
+      - run: docker compose --env-file dev/.env -f dev/compose.yml --profile acceptance config --quiet
+      - run: git diff --check
