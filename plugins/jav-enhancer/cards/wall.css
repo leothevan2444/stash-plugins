@@ -1,0 +1,48 @@
+.scene-wall .jav-wall-item .lineargradient {
+  display: flex;
+  align-items: flex-end;
+  height: auto;
+  min-height: 5.5em;
+  max-height: 100%;
+  background-image: linear-gradient(transparent, rgb(0 0 0 / 88%));
+  pointer-events: none;
+}
+
+.scene-wall .jav-wall-item .wall-item-footer {
+  width: 100%;
+  position: relative;
+  bottom: auto;
+  opacity: 1;
+  padding: 1em 0.6em 0.4em;
+  transition: none;
+}
+
+.jav-wall-heading {
+  display: block;
+  color: #fff;
+  pointer-events: auto;
+}
+
+.jav-wall-heading .jav-code {
+  font-size: 1.1em;
+}
+
+.jav-wall-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6em;
+  min-width: 0;
+  font-size: 0.8em;
+}
+
+.jav-wall-meta .jav-performers {
+  flex: 1;
+}
+
+.jav-wall-date {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+  opacity: 0.7;
+}

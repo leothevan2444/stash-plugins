@@ -7,6 +7,8 @@ on:
       - 'scripts/**'
       - 'tests/**'
       - 'requirements-dev.txt'
+      - 'package.json'
+      - 'package-lock.json'
       - 'Makefile'
       - 'build_site.sh'
       - '.github/workflows/deploy.yml'

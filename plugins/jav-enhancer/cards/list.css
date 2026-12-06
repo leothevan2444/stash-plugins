@@ -1,0 +1,25 @@
+.jav-list-heading {
+  display: block;
+  min-width: 0;
+  max-width: 32rem;
+}
+
+.jav-list-heading .jav-code {
+  font-size: 1.1em;
+}
+
+.jav-list-performers {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+}
+
+.jav-list-performers > ul {
+  margin-bottom: 0;
+}
+
+@media (max-width: 575px) {
+  .jav-list-heading {
+    max-width: 15rem;
+  }
+}

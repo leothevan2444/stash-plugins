@@ -1,0 +1,127 @@
+.jav-grid-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  /* Decorative text must let mouse and touch reach native card controls. */
+  pointer-events: none;
+  color: inherit;
+  text-shadow: 0 0 3px #000;
+}
+
+.jav-grid-code,
+.jav-grid-date {
+  transition: opacity 0.5s;
+}
+
+.scene-card:active .jav-grid-code,
+.scene-card:hover .jav-grid-date,
+.scene-card:active .jav-grid-date {
+  opacity: 0;
+}
+
+.jav-grid-code {
+  position: absolute;
+  top: 0.7rem;
+  left: 0.7rem;
+  max-width: calc(60% - 1.4rem);
+  font-size: 1.2em;
+  line-height: 1.25rem;
+  font-weight: 900;
+  letter-spacing: -0.03rem;
+  pointer-events: none;
+}
+
+.jav-grid-code-selected {
+  color: #66b3ff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  opacity: 1;
+  transition: none;
+}
+
+/* Keep the native checkbox focusable and clickable when its visual cue is hidden. */
+.scene-card.jav-grid-card-selected .card-controls .card-check:checked {
+  opacity: 0;
+}
+
+/* Touch devices retain the code indicator instead of a sticky hover state. */
+@media (hover: hover) {
+  .scene-card:hover .jav-grid-code {
+    opacity: 0;
+  }
+
+  /* The upper-right code remains part of the native scene link. */
+  .jav-grid-overlay-rated .jav-grid-code {
+    pointer-events: auto;
+  }
+
+  .scene-card:hover .jav-grid-overlay-rated .jav-grid-code:hover {
+    opacity: 1;
+  }
+
+  .scene-card.jav-grid-card-selected:hover .card-controls .card-check:checked {
+    opacity: 0.75;
+  }
+}
+
+.scene-card.jav-grid-card-selected:has(.card-check:focus-visible) .jav-grid-code {
+  outline: 2px solid var(--blue, #007bff);
+  outline-offset: 2px;
+}
+
+/* The native rating is a diagonal ribbon, not a rectangular corner badge. */
+.jav-grid-overlay-rated .jav-grid-code {
+  top: 0.7rem;
+  left: auto;
+  right: 0.7rem;
+  max-width: calc(100% - 8.5rem);
+  text-align: right;
+}
+
+.thumbnail-section:has(.jav-grid-overlay) .studio-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 1.25rem;
+  max-width: calc(40% - 0.7rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thumbnail-section:has(.jav-grid-overlay) .studio-overlay > a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thumbnail-section:has(.jav-grid-overlay-rated) .studio-overlay {
+  top: 2.6rem;
+  max-width: calc(100% - 6.15rem);
+}
+
+.jav-grid-date {
+  position: absolute;
+  bottom: 1rem;
+  left: 0.7rem;
+  right: 7.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.jav-grid-performers {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jav-grid-performers a:hover {
+  text-decoration: underline;
+}
+
+.jav-grid-no-title .card-section > a:first-child {
+  display: none;
+}

@@ -11,7 +11,7 @@ make setup
 make dev
 ```
 
-`setup` installs the pinned Python dependencies into `.venv/` and creates `dev/.env` from `dev/.env.example` if it does not already exist. The first startup downloads the container images. The default Stash version is `v0.32.0`. To match your target instance, edit `STASH_IMAGE` in `dev/.env`, then run `make dev` again.
+`setup` installs the pinned Python dependencies into `.venv/`, runs `npm ci` for the JavaScript test tools, and creates `dev/.env` from `dev/.env.example` if it does not already exist. The first startup downloads the container images. The default Stash version is `v0.32.0`. To match your target instance, edit `STASH_IMAGE` in `dev/.env`, then run `make dev` again. Check each plugin's supported Stash version before changing the image.
 
 Open `http://127.0.0.1:9998` and complete the initial Stash setup. Select `/data` as the media path and use the default paths under `/config` for configuration, the database, and generated files. Place a small set of test media in `.local/media/` on the host; this directory is mounted read-only in the containers. The two instances store their state separately in `.local/dev/` and `.local/accept/` and share the test media.
 
@@ -89,7 +89,8 @@ The installation test instance has no source mount, allowing it to test actual Z
 | `make dev` | Start the instance with plugin source mounted |
 | `make logs` | Follow development logs; press Ctrl+C to stop viewing |
 | `make check` | Validate configuration, file references, and script syntax |
-| `make test` | Run packaging tool regression tests |
+| `make test` | Run packaging and plugin unit tests |
+| `make test-ui` | Start the development instance and run browser regressions in the pinned Playwright image |
 | `make build` | Recreate `_site/main/` |
 | `make serve` | Rebuild and start the local source HTTP service |
 | `make accept` | Rebuild the source and start the separate installation test instance |
@@ -103,7 +104,9 @@ To reset an instance, run `make down`, verify the path, and manually delete `.lo
 
 ## CI and publishing
 
-Pull requests and commits to `main` run the same `make check test build` commands used locally and validate the Compose configuration. The deployment workflow also runs these checks before publishing `_site/` to GitHub Pages. Changes to plugins, build scripts, tests, dependencies, or the deployment workflow trigger deployment. Documentation-only changes run validation without deployment.
+Pull requests and commits to `main` run the same `make check test build` commands used locally, validate the Compose configuration, and run `make test-ui`. The deployment workflow runs the configuration, unit, and build checks before publishing `_site/` to GitHub Pages. Changes to plugins, build scripts, tests, dependencies, or the deployment workflow trigger deployment. Documentation-only changes run validation without deployment.
+
+Browser tests require Stash v0.32.0 and use synthetic scene responses with placeholder covers. They do not edit existing scene metadata. An uninitialized development instance is initialized with the standard local paths for CI, and the plugin registry is reloaded before testing. Screenshots, traces, and reports are written under `.local/`; CI uploads the browser results as an artifact. On Linux, `make test-ui` uses a pinned Playwright Docker image and host networking. To run against a started installation test instance, pass `STASH_TEST_URL=http://127.0.0.1:9996` to `npm run test:ui` in the same browser environment.
 
 The original `./build_site.sh` entry point is retained. Its default output is `_site/main/`, and it also accepts an explicit output directory under `_site`. It uses `.venv/bin/python` by default. CI or other environments can set `PYTHON`, but must install `requirements-dev.txt` first.
 

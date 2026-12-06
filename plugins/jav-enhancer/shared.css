@@ -1,0 +1,38 @@
+/* Stash v0.32.0: shared presentation for JAV Enhancer. */
+.jav-code {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+}
+
+.jav-original-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.85em;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.jav-performers {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+  min-width: 0;
+}
+
+.jav-performer-names {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.jav-performer-more {
+  flex: none;
+  white-space: nowrap;
+}

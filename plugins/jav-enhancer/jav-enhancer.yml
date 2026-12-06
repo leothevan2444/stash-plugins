@@ -1,0 +1,18 @@
+name: JAV Enhancer
+description: Enhance JAV scene browsing and detail pages using existing metadata. Requires Stash v0.32.0.
+version: "0.1.0"
+url: https://github.com/leothevan2444/stash-plugins
+ui:
+  javascript:
+    - shared.js
+    - cards/grid.js
+    - cards/list.js
+    - cards/wall.js
+    - scene-details.js
+    - jav-enhancer.js
+  css:
+    - shared.css
+    - cards/grid.css
+    - cards/list.css
+    - cards/wall.css
+    - scene-details.css

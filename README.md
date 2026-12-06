@@ -1,35 +1,56 @@
 # Stash Plugins
 
-A third-party Stash plugin source created from [stashapp/plugins-repo-template](https://github.com/stashapp/plugins-repo-template).
+A third-party plugin source for [Stash](https://github.com/stashapp/stash), created from [stashapp/plugins-repo-template](https://github.com/stashapp/plugins-repo-template).
 
-Plugin source URL (available after GitHub Pages is enabled and deployment succeeds):
+## Installation
+
+In Stash, open **Settings → Plugins → Available Plugins**, add this source, and install the desired plugin:
 
 ```text
 https://leothevan2444.github.io/stash-plugins/main/index.yml
 ```
 
-Add this URL in **Settings → Plugins → Available Plugins** in Stash. This repository currently has no plugins, so the index is an empty list.
+The source becomes available after GitHub Pages is enabled and deployment succeeds. Refresh the browser after installing or updating a UI plugin.
+
+## Plugins
+
+| Plugin | Features |
+| --- | --- |
+| [JAV Enhancer](plugins/jav-enhancer/README.md) | Scene codes and performer names in grid, list, and preview wall views; prominent codes and titles on scene detail pages. |
+
+JAV Enhancer uses existing metadata and enhances scenes with a non-empty **Studio code**. It does not scrape or modify library metadata. See the [plugin README](plugins/jav-enhancer/README.md) for layout behavior, selection controls, theme compatibility, and the rename from JAV Scene Cards.
 
 ## Local development
 
 Requirements: Python 3.10+ with venv/pip, Node.js 24, Make, Git, Docker Engine, and Docker Compose v2.20+.
+
+Run from the repository root:
 
 ```bash
 make setup
 make dev
 ```
 
-Open `http://127.0.0.1:9998` in your browser and complete the initial setup for the development instance.
+Complete the initial Stash setup at `http://127.0.0.1:9998`. Put test media in `.local/media/` on the host and select `/data` as the media path inside Stash.
+
+| Instance | Default browser address | Plugin loading |
+| --- | --- | --- |
+| Development | `http://127.0.0.1:9998` | Repository source mounted read-only; reload plugins and refresh after edits. |
+| Acceptance | `http://127.0.0.1:9996` | ZIP packages installed from the local plugin source. |
+
+The instances keep separate settings and databases and share read-only test media. Start the acceptance instance with `make accept`, then add `http://source:8080/main/index.yml` in its plugin settings. After rebuilding packages, update the installed plugin in Stash and refresh the browser.
 
 ```bash
-make check test build  # Validate metadata, script syntax, and packaging
-make accept            # Start the separate installation test instance
-make down              # Stop this project's services and preserve local data
+make check test build  # Validate metadata and syntax, run unit tests, and build packages
+make test-ui           # Run browser regressions in the pinned Playwright image
+make accept            # Rebuild packages and start the acceptance instance and source
+make logs              # Follow development Stash logs
+make down              # Stop both instances and the source, preserving local data
 ```
 
-Place each plugin at `plugins/<id>/<id>.yml`. After editing its source, click **Reload Plugins** in Stash. For UI plugins, also refresh the browser.
+Each plugin lives in `plugins/<id>/` with a matching `<id>.yml` manifest. JAV Enhancer separates shared helpers, card layouts, and scene detail presentation into feature modules; see its [code structure](plugins/jav-enhancer/README.md#code-structure).
 
-See the [local development guide](docs/development.md) for detailed steps, directory conventions, service addresses, and troubleshooting.
+See the [local development guide](docs/development.md) for configuration, port changes, packaging, browser tests, and troubleshooting.
 
 ## Publishing
 

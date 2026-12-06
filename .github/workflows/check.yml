@@ -24,5 +24,19 @@ jobs:
           node-version: '24'
       - run: make setup
       - run: make check test build
+      - run: make test-ui
+      - name: Upload browser results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-results
+          path: |
+            .local/playwright-report/
+            .local/test-results/
+            .local/screenshots/
+          include-hidden-files: true
+      - name: Stop development services
+        if: always()
+        run: make down
       - run: docker compose --env-file dev/.env -f dev/compose.yml --profile acceptance config --quiet
       - run: git diff --check
