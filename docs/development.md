@@ -97,6 +97,8 @@ The installation test instance has no source mount, allowing it to test actual Z
 
 To change ports, edit `DEV_PORT`, `ACCEPT_PORT`, or `SOURCE_PORT` in `dev/.env`, then rerun the startup command. Update the host addresses in the table accordingly. The source URL used inside the container stays the same.
 
+`make dev` and `make accept` print the instance's role, data locations, health status, and actual browser address after startup. `make accept` also prints the plugin source addresses. `make down` lists the services being stopped and confirms which local data is retained.
+
 To reset an instance, run `make down`, verify the path, and manually delete `.local/dev/` or `.local/accept/` before starting it again. The commands do not automatically delete databases or test media. Git ignores `.venv/`, `.local/`, `_site/`, and `dev/.env`.
 
 ## CI and publishing

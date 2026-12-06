@@ -24,19 +24,28 @@ setup:
 
 prepare:
 	@test -f dev/.env || cp dev/.env.example dev/.env
-	mkdir -p .local/dev/plugins .local/accept/plugins .local/media _site/main
+	for instance in dev accept; do mkdir -p .local/$$instance/plugins .local/$$instance/generated .local/$$instance/cache .local/$$instance/metadata .local/$$instance/blobs; done
+	mkdir -p .local/media _site/main
 
 dev: prepare
-	$(COMPOSE) up -d --wait --wait-timeout 60 stash-dev
+	@printf '\nStarting the development Stash instance...\n  Plugins: repository source mounted read-only\n  State:   .local/dev/\n  Media:   .local/media/ -> /data (read-only)\nWaiting for the health check (up to 60 seconds)...\n'
+	@$(COMPOSE) up -d --wait --wait-timeout 60 stash-dev
+	@$(COMPOSE) ps stash-dev
+	@address="$$($(COMPOSE) port stash-dev 9999)" && printf '\nDevelopment Stash is ready.\n  Open: http://%s\n  Logs: make logs\n  After editing a plugin: click Reload Plugins, then refresh the browser.\n' "$$address"
 
 accept: serve
-	$(COMPOSE) --profile acceptance up -d --wait --wait-timeout 60 stash-accept
+	@printf '\nStarting the installation test Stash instance...\n  Plugins: installed from ZIP packages; no source mount\n  State:   .local/accept/\n  Media:   .local/media/ -> /data (read-only)\nWaiting for the health check (up to 60 seconds)...\n'
+	@$(COMPOSE) --profile acceptance up -d --wait --wait-timeout 60 stash-accept
+	@$(COMPOSE) --profile acceptance ps stash-accept source
+	@address="$$($(COMPOSE) --profile acceptance port stash-accept 9999)" && printf '\nInstallation test Stash is ready.\n  Open: http://%s\n  Add this plugin source in Stash: http://source:8080/main/index.yml\n  Rebuild packages after source changes: make accept\n' "$$address"
 
 logs: prepare
 	$(COMPOSE) logs -f --tail=100 stash-dev
 
 down: prepare
-	$(COMPOSE) --profile acceptance down
+	@printf '\nStopping the development Stash, installation test Stash, and local plugin source...\nContainers and the project network will be removed.\nLocal databases, settings, generated files, and test media will be preserved.\n'
+	@$(COMPOSE) --profile acceptance down
+	@printf '\nAll local services have stopped.\n  State retained: .local/dev/ and .local/accept/\n  Media retained: .local/media/\n  Start again: make dev / make accept\n'
 
 check:
 	$(VENV_PYTHON) scripts/plugins.py check
@@ -49,4 +58,6 @@ build:
 	$(VENV_PYTHON) scripts/plugins.py build --output _site/main
 
 serve: build prepare
-	$(COMPOSE) --profile acceptance up -d --wait --wait-timeout 60 source
+	@printf '\nStarting the local plugin source with packages from _site/main/...\nWaiting for the health check (up to 60 seconds)...\n'
+	@$(COMPOSE) --profile acceptance up -d --wait --wait-timeout 60 source
+	@address="$$($(COMPOSE) --profile acceptance port source 8080)" && printf '\nLocal plugin source is ready.\n  Browser index: http://%s/main/index.yml\n  Source URL inside Stash: http://source:8080/main/index.yml\n' "$$address"
