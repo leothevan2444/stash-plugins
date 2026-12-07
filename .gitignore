@@ -5,3 +5,4 @@ dev/.env
 __pycache__/
 *.py[cod]
 node_modules/
+plugins/metadata-translator/bin/

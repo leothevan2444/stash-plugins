@@ -2,7 +2,7 @@
 
 ## Setup and startup
 
-Install Python 3.10+ with venv and pip, Node.js 24, Make, Git, Docker Engine, and Docker Compose v2.20+. Your session must have access to the Docker daemon. Validation and packaging do not require Docker or the zip/unzip commands.
+Install Python 3.10+ with venv and pip, Node.js 24, Go 1.24.4+, Make, Git, Docker Engine, and Docker Compose v2.20+. Your session must have access to the Docker daemon. Validation and packaging do not require Docker or the zip/unzip commands.
 
 Run these commands from the repository root:
 
@@ -13,9 +13,21 @@ make dev
 
 `setup` installs the pinned Python dependencies into `.venv/`, runs `npm ci` for the JavaScript test tools, and creates `dev/.env` from `dev/.env.example` if it does not already exist. The first startup downloads the container images. The default Stash version is `v0.32.0`. To match your target instance, edit `STASH_IMAGE` in `dev/.env`, then run `make dev` again. Check each plugin's supported Stash version before changing the image.
 
-Open `http://127.0.0.1:9998` and complete the initial Stash setup. Select `/data` as the media path and use the default paths under `/config` for configuration, the database, and generated files. Place a small set of test media in `.local/media/` on the host; this directory is mounted read-only in the containers. The two instances store their state separately in `.local/dev/` and `.local/accept/` and share the test media.
+Open `http://127.0.0.1:9998` and complete the initial Stash setup. Select `/data` as the media path, `/root/.stash/stash-go.sqlite` as the database, `/generated` for generated files, `/cache` for cache, and `/blobs` for binary data. Configuration is stored in `/root/.stash/config.yml`. Place a small set of test media in `.local/media/` on the host; this directory is mounted read-only in the containers. The two instances store their state separately in `.local/dev/` and `.local/accept/` and share the test media.
 
-When started through `make`, containers run with your current UID/GID to avoid creating development files owned by root. If you invoke Compose directly, set `LOCAL_UID` and `LOCAL_GID` yourself; otherwise, they default to `1000:1000`. All published ports bind only to `127.0.0.1`.
+Stash containers use the official image's default user and configuration path. Their state may be owned by root on the host. The source HTTP server and browser test containers run with your current UID/GID through `make`. All published ports bind only to `127.0.0.1`.
+
+Each instance follows the [official Docker directory layout](https://docs.stashapp.cc/installation/docker/#docker-compose):
+
+| Host path within `.local/<instance>/` | Container path | Contents |
+| --- | --- | --- |
+| `config/` | `/root/.stash` | Configuration, database, plugins, scrapers and plugin data |
+| `metadata/` | `/metadata` | Metadata files |
+| `blobs/` | `/blobs` | Covers and other binary data |
+| `generated/` | `/generated` | Screenshots, previews, sprites and transcodes |
+| `cache/` | `/cache` | Rebuildable cache |
+
+The shared `.local/media/` directory mounts at `/data` read-only. Preserve the state directories when recreating containers. Plugin data remains separate from installed package files and is not removed by package updates.
 
 ## Adding plugins and testing changes
 
@@ -46,7 +58,7 @@ ui:
 
 Create `main.js` in the same directory, for example with `console.info("Example loaded");`. Referenced files must exist, and paths are relative to the plugin configuration. `name` and `version` must be non-empty strings; quote numeric version values. Package dependencies use Stash's `# requires: helper, other` comment format and must come from the same source.
 
-The development instance mounts the repository's `plugins/` directory at `/config/plugins/local/`, so source changes are immediately visible. This mount is read-only. Plugins must store runtime data in a writable configuration directory rather than their source directory.
+The development instance mounts the repository's `plugins/` directory at `/root/.stash/plugins/local/`, so source changes are immediately visible. This mount is read-only. Plugins must store runtime data in a writable configuration directory rather than their source directory.
 
 After each change:
 
@@ -56,6 +68,12 @@ After each change:
 4. Check the browser console and `make logs` for errors.
 
 `check` provides basic validation and does not replace testing in Stash. It does not validate the full Stash configuration schema, CSS syntax, external dependencies, or script runtime compatibility. The official base image does not include a Python runtime. External Python task plugins require an extended image with their runtime dependencies installed; the host's `.venv/` is only for development tools.
+
+## Metadata Translator backend
+
+Metadata Translator uses a Go Raw Plugin backend. `make build-backend` cross-compiles static Linux amd64/arm64 binaries into the ignored `plugins/metadata-translator/bin/` directory. Source is in `backend/metadata-translator/`. `make dev`, `make test`, and `make build` build these binaries automatically. Stash itself does not need Go installed.
+
+Both local instances keep Metadata Translator data in their own configuration volumes under `config/plugin-data/metadata-translator/` (container path `/root/.stash/plugin-data/metadata-translator/`). Credentials and translated text are never packaged. Tests use synthetic local Stash/model services; they do not configure a live provider or send actual library metadata. The isolated integration test uses a non-root custom configuration path to verify that the backend automatically follows the directory supplied by Stash. The Raw Plugin runtime test also covers a configuration path containing spaces and URI-special characters.
 
 ## Packaging and installation testing
 
@@ -91,6 +109,8 @@ The installation test instance has no source mount, allowing it to test actual Z
 | `make check` | Validate configuration, file references, and script syntax |
 | `make test` | Run packaging and plugin unit tests |
 | `make test-ui` | Start the development instance and run browser regressions in the pinned Playwright image |
+| `make test-integration` | Verify the native queue and restart recovery in a disposable Stash with synthetic metadata |
+| `make build-backend` | Cross-compile the Metadata Translator Raw Plugin for Linux amd64/arm64 |
 | `make build` | Recreate `_site/main/` |
 | `make serve` | Rebuild and start the local source HTTP service |
 | `make accept` | Rebuild the source and start the separate installation test instance |

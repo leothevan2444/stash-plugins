@@ -2,19 +2,14 @@ name: stash-plugins-local
 
 x-stash: &stash
   image: ${STASH_IMAGE:-stashapp/stash:v0.32.0}
-  user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
   environment:
-    HOME: /config
-    USER: stash-dev
-    STASH_CONFIG_FILE: /config/config.yml
     STASH_STASH: /data/
-    STASH_GENERATED: /config/generated/
-    STASH_METADATA: /config/metadata/
-    STASH_CACHE: /config/cache/
-    STASH_BLOBS: /config/blobs/
+    STASH_GENERATED: /generated/
+    STASH_METADATA: /metadata/
+    STASH_CACHE: /cache/
+    STASH_BLOBS: /blobs/
     STASH_PORT: "9999"
     TZ: Asia/Shanghai
-  working_dir: /config
   healthcheck:
     test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:9999/']
     interval: 5s
@@ -32,8 +27,12 @@ services:
     ports:
       - "127.0.0.1:${DEV_PORT:-9998}:9999"
     volumes:
-      - ../.local/dev:/config
-      - ../plugins:/config/plugins/local:ro
+      - ../.local/dev/config:/root/.stash
+      - ../.local/dev/metadata:/metadata
+      - ../.local/dev/blobs:/blobs
+      - ../.local/dev/generated:/generated
+      - ../.local/dev/cache:/cache
+      - ../plugins:/root/.stash/plugins/local:ro
       - ../.local/media:/data:ro
 
   stash-accept:
@@ -42,7 +41,11 @@ services:
     ports:
       - "127.0.0.1:${ACCEPT_PORT:-9996}:9999"
     volumes:
-      - ../.local/accept:/config
+      - ../.local/accept/config:/root/.stash
+      - ../.local/accept/metadata:/metadata
+      - ../.local/accept/blobs:/blobs
+      - ../.local/accept/generated:/generated
+      - ../.local/accept/cache:/cache
       - ../.local/media:/data:ro
 
   source:

@@ -114,8 +114,11 @@ def build(root, output):
         for manifest, data, files, dependencies in entries:
             plugin_id = manifest.stem
             relative = manifest.parent.relative_to(root).as_posix()
-            commit = git(root, "log", "-1", "--format=%h", "--", relative) or "uncommitted"
-            timestamp = git(root, "log", "-1", "--format=%ct", "--", relative) or "0"
+            inputs = [relative]
+            if plugin_id == "metadata-translator":
+                inputs += ["backend/metadata-translator", "scripts/build_metadata_translator.py"]
+            commit = git(root, "log", "-1", "--format=%h", "--", *inputs) or "uncommitted"
+            timestamp = git(root, "log", "-1", "--format=%ct", "--", *inputs) or "0"
             updated = datetime.fromtimestamp(int(timestamp), timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
             archive = staging / f"{plugin_id}.zip"
             with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as package:
@@ -126,7 +129,7 @@ def build(root, output):
                     package.writestr(info, path.read_bytes())
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
             version = f"{data['version']}-{commit}"
-            if git(root, "status", "--porcelain", "--untracked-files=all", "--", relative):
+            if git(root, "status", "--porcelain", "--untracked-files=all", "--", *inputs):
                 version += f"-local.{digest[:12]}"
             record = {
                 "id": plugin_id,

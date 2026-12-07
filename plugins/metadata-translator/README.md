@@ -1,0 +1,133 @@
+# Metadata Translator
+
+Translate scene titles and details for browsing without changing the original library metadata.
+
+Release notes: [Changelog](CHANGELOG.md).
+
+## Installation
+
+Install **Metadata Translator** from this repository's plugin source, then refresh the browser:
+
+```text
+https://leothevan2444.github.io/stash-plugins/main/index.yml
+```
+
+The package includes Linux amd64 and arm64 backends. It needs no additional container, Python interpreter, database server, or HTTP service. Other operating systems are not included in this release. Local installation testing uses `http://source:8080/main/index.yml` after `make accept`.
+
+## Configure the service
+
+Open **Settings → Plugins → Metadata Translator → Settings**. The native plugin section contains the complete task, translation, and service-settings interface.
+
+1. Choose **Translation language**: **Follow interface language** or any language offered by Stash under **Settings → Interface → Basic settings → Language**. This single selection controls the translation target.
+2. Use **Edit → Confirm** to set an OpenAI-compatible **API base URL**, such as `http://ollama:11434/v1`, and a model name. Use **Fetch models** to retrieve the service’s full list and confirm a selection, or use **Edit** to enter a model manually. Listing requires a saved URL but does not require a configured model. The backend appends `/chat/completions` for translation. Addresses are resolved by the Stash server/container, not by the browser.
+3. Use **Edit** on **API key** if the service requires one. Confirming a blank value removes the saved key; cancelling leaves it unchanged. The saved key is never returned to the browser; only its configured state is shown. The backend stores the API key independently of the service URL. Changing the API base URL keeps the saved key configured and uses it with the new address until you replace or clear it.
+4. Use **Test connection** to send a small synthetic example to the saved service. Progress and results use the existing connection-test status area, which is empty when idle; changing settings clears the previous test result. Switches, language selection, and field checkboxes save immediately. Text and numeric settings use native edit dialogs and save only on confirmation; there is no separate Save button.
+
+The default timeout is 60 seconds, concurrency is 2, and maximum retries is 2 (up to 3 attempts). Timeout can be 5–300 seconds, concurrency 1–8, and retries 0–5. Additional translation requirements supplement the fixed fidelity and JSON-output rules; they do not replace the output contract.
+
+**Translation fields** provides **Title** and **Details** checkboxes, matching Stash’s native naming (简介 in Chinese). The stored field key is `details`. Both are selected initially; at least one must remain selected. This preference applies to on-demand translation, batch work, and scene-detail translation. Existing previews retain the fields shown when they were created. A per-field retranslation action in the translation manager still targets that specific field.
+
+On-demand translation is **on by default**. With a configured provider, any visible selected field without a valid translation is eligible, including earlier failed/stale/canceled work, in both Original and Translation display modes. Existing queued/running work is reused. Each field is automatically submitted at most once per page visit; reopening the view or changing provider settings permits another attempt, preventing an unlimited retry loop while a page remains open. Display mode only changes which text is shown. Requests contain titles/details, not media files, file paths, or fingerprints. Services may charge for retries after a timeout or interrupted request, even when the earlier result was not received.
+
+## Original and translated display
+
+The top-right **language icon + Original / Translation** button switches display in the current browser, using the same button style as native Stash navigation. Its label and pressed state indicate the current mode; the tooltip includes the target language. It starts in original mode, remembers your choice, and synchronizes that choice across the browser's tabs. Other browsers/devices keep their own display preference.
+
+The first release enhances grid cards, home sections using those cards, and scene detail headings/details. List and preview wall display, other entity types, and original editing fields remain unchanged. It does not write translations into Stash's GraphQL cache.
+
+Missing or failed translations fall back to the original text. Visible fields share batched lookups when translated display or on-demand translation is active. Switching display modes does not change automatic-translation eligibility. Revalidation keeps valid cached text visible until replacement data arrives, so clicking Translate does not briefly restore the original.
+
+Target languages are independent of the display switch. Chinese interface aliases resolve to simplified or traditional Chinese. Region-specific targets prefer exact matches and may fall back to an equivalent language/script without a region; simplified and traditional Chinese are never substituted for each other.
+
+JAV Enhancer is optional. When both plugins are installed, codes, performers, preview behavior, and selection remain under JAV Enhancer's presentation rules; Metadata Translator adapts only the title and details. Both plugin loading orders are supported by an explicit scene-presentation boundary.
+
+## Manual and batch translation
+
+Scene details provide a native **Translate** icon immediately before the play counter. It always requests fresh translations for the configured fields, even when cached text exists. Valid cached text remains visible until a replacement succeeds. The button retains its language icon, with a small clock overlaid at the upper right while any translation field for this scene is queued and a small spinner in the same position while running, and stays disabled until the work finishes. This includes tasks created elsewhere, across target languages and source versions, independently of display mode or on-demand settings. Native job events reconcile status without polling. Repeated requests for the same active field share existing work.
+
+**Delete translations** is available in the native **More** menu. Task history is available in **Settings → Plugins → Metadata Translator → Tasks**. Deletion opens a confirmation dialog and removes this scene’s title/details caches for the current target language and its generic-language fallback, including old source versions; other scenes/languages and original metadata remain unchanged. In-flight results are fenced out. Deleted fields are not immediately regenerated in the same view; a later page visit can translate them again if on-demand translation is enabled.
+
+Scene browsing shows **Batch translate** in normal browsing mode. It handles all scenes matching the current filters across every page, without requiring a selection. When native selection mode is active, **Translate selected** replaces it and handles only checked scenes. Both use the configured translation fields. A native modal opens with the scope, target language, and fields. Confirm to submit, or cancel without creating a task. Toolbar controls keep their layout while the dialog loads. The preview freezes the scene IDs and expires after 10 minutes. Clearing the filters selects the whole library's scope. New scenes added after preview are not included in that batch.
+
+## Manage tasks and translations
+
+Open **Settings → Plugins → Metadata Translator**. There is no separate management entry in the navigation bar. The management interface uses native tabs and settings controls within the plugin section. Long content scrolls inside a compact panel, keeping the tabs and page controls in place:
+
+- **Tasks** provides paginated tasks, completed/failed field counts, per-field errors and attempts, cancellation, and retrying failed fields.
+- **Translations** provides paginated cached fields with text, scene ID, and language filters, expandable original text, stored translations, retranslation, and deletion.
+- **Preview stale/orphan cleanup**, fixed in the pagination footer, lists the number of translations whose original field changed or whose scene disappeared. Cleanup requires confirmation and rechecks the sources before removal.
+
+Deleting a translation clears its cache and prevents an in-flight result from recreating it. A later page visit may generate it again if on-demand translation is enabled. Historical failure is not an eligibility restriction; per-view deduplication prevents continuous submissions after a fresh failure. Successful cached fields and active work are reused, and previous task history remains unchanged. **Retranslate** additionally forces fresh generation of successful fields.
+
+Scene translation deletion, single-field deletion and cleanup completion use Stash’s native success Toast. Single-field deletion opens a native confirmation dialog showing scene, field and language; cancel does not delete, errors remain inside the dialog for retry, and pending deletion blocks dismissal and repeated submission.
+
+Task details open in a native dialog, with field status, attempts and errors; pending task details update automatically. Cleanup preview, scope confirmation and errors also stay in a native dialog; nothing is deleted until confirmation. Canceling a loading preview discards its late response.
+
+Task retry/cancellation and per-field retranslation failures appear next to the affected row, can be dismissed and clear after 20 seconds (paused during hover or keyboard focus). Switching tabs clears transient management errors. Read/synchronization failures appear inside the active tab. Dialog errors remain in their dialog with a retry or preview action.
+
+Tasks and translations show 50 entries per page; the 51st entry starts page two. Title and Details count as separate translation entries. Pagination controls remain in the footer and disable unavailable directions. Empty feedback containers do not reserve vertical padding, and each tab starts with compact top spacing.
+
+**Scene labels in management** selects scene ID (default), studio code or the original library title for scene links in task fields and cached translations. Every scene tooltip contains scene ID, studio code and original title regardless of the selected label style. Metadata is read in batches in all label modes; missing values, deleted scenes or metadata-read failures fall back to scene ID. Empty metadata uses explicit placeholders in the tooltip. This display setting does not send additional data to the translation service.
+
+The management page has no refresh button. Lists and settings synchronize on tab entry and when returning to the browser page. Stash’s native `jobsSubscribe` WebSocket events refresh tasks, fields and translations as work progresses, without periodic status queries. The backend emits standard Stash progress messages after each completed work group. Opening a page, returning to it or coming back online performs a fresh read to catch up after missed events. Configuration reads pause while editing a native setting, choosing a model or saving, then resume with a fresh read. Stale responses are discarded. List synchronization preserves the current page and applied filters; switching tabs starts on page one. Refresh errors appear in the existing feedback area and are retried on the next synchronization event.
+
+Lookup responses expose current work independently of cached text, so the scene Translate button reports queued/running work even while an older translation remains visible. Submission receipts provide pending field keys immediately; native job events reconcile completion, including manual work in Original mode with on-demand translation disabled.
+
+The Original/Translation toggle keeps a stable language icon while event-triggered metadata reads run in the background. Its tooltip reports queued/running fields and its accessible busy state reflects outstanding work. Stash’s native task indicator separately represents its own task queue.
+
+The plugin ID, management anchor, storage directory and browser preference keys use `metadata-translator`.
+
+## Missing or incorrect model configuration
+
+Model discovery explicitly calls `GET {base_url}/models` from the Stash backend using the saved API key when configured. It reads OpenAI-compatible `data[].id` entries without sending library metadata. Lists are fetched only on request and are not persisted. Empty lists, unsupported endpoints and errors preserve the current model; manual entry remains available. A listed model may not support Chat Completions or the required translation output.
+
+Saving a model name does not verify its availability with the service. Use **Test connection** to check the saved connection with synthetic text. Success results clear after 5 seconds and failure results after 20 seconds, leaving the status area empty. No default connection-test hint is shown. Hovering over the status or focusing the test button pauses the countdown; leaving resumes the remaining time. A new test or configuration change clears the previous countdown. Background synchronization preserves a result when the connection configuration is unchanged. Long hints wrap beside the fixed-width action area. Failure hints distinguish authentication, access permissions, recognized model errors, quota/credit exhaustion, rate limits, endpoint/protocol errors, service failures, DNS, connection refusal, certificate verification, timeouts and blocked redirects when identifiable. HTTP failures retain their status code. Standard provider `error.code`, `error.type` and `error.message` fields are classified into locally authored hints; raw provider text, credentials and private URLs are never displayed. Unrecognized failures use a general diagnostic. A generic HTTP 404 cannot conclusively distinguish an incorrect URL from an unavailable model.
+
+- An empty model disables new automatic submissions. Connection tests and manual submissions fail locally with a configuration error; no model request is sent. A batch scope can still be previewed before confirmation is rejected.
+- A non-empty but invalid model name is sent to the provider. HTTP 400/401/403/404 responses fail without automatic retry; HTTP 429, server errors, transport failures, timeouts and malformed output follow the task retry budget. Connection tests make one attempt and show the result in the existing test row. Provider rejections are recorded per field; remaining queued scenes continue.
+- Valid cached translations remain available. Missing or failed fields display the original. After correcting configuration, explicitly retry failed fields; simply editing the model does not retry failed tasks or invalidate successful translations.
+
+## Queue and restart behavior
+
+The Go backend runs as a Stash Raw Plugin, not a daemon. Short operations query storage or submit work; model requests run in the native Stash task queue, shared with scans and other queued work.
+
+Each worker starts at most 10 scenes, stops starting new requests after 30 seconds, waits for active requests to finish or time out, and schedules remaining work at the back of the queue. The configured concurrency applies inside that worker, globally guarded by a database lease.
+
+Retry submissions deduplicate scene IDs before calling Stash, including tasks where both title and details failed. Stash queries also deduplicate IDs at the API boundary. Stash HTTP, duplicate-ID, schema, missing-record and malformed-response errors use sanitized diagnostics rather than exposing raw GraphQL messages.
+
+Tasks and attempt counts survive restarts. The next plugin visit, display lookup, management refresh, or **Translate pending items** task resumes pending work. No startup hook or independent scheduler is installed, so work does not automatically resume without another plugin invocation. Already-sent but unconfirmed requests retry within their saved budget and can incur repeated billing. Native worker cancellation stops pending translation work; completed task history is retained.
+
+## Data and credentials
+
+Stash supplies its actual configuration directory to each backend invocation as `server_connection.Dir`. Metadata Translator automatically stores its data in a dedicated subdirectory, separately from installed package files:
+
+```text
+<Stash configuration directory>/plugin-data/metadata-translator/
+  translations.sqlite
+  secrets.json
+```
+
+There is no manual data-directory setting or additional location lookup. With the official Docker layout, the path is `/root/.stash/plugin-data/metadata-translator/`. A deployment using `/config` instead automatically uses `/config/plugin-data/metadata-translator/`. Native installations use their actual Stash configuration directory in the same way. `PluginDir` identifies installed plugin files and is not used for runtime data.
+
+The directory is private (`0700`); database and credential files are `0600`. Back up this directory with Stash configuration, using a SQLite-aware backup or stopping Stash first so active WAL data is included. Stash's access boundary applies; the plugin does not add separate user roles or protect secrets from the server administrator.
+
+Upgrading or uninstalling the package does not remove this directory. Container updates preserve it when the Stash configuration directory is persistently mounted and reused. The local development and acceptance instances keep their data under `.local/dev/config/plugin-data/metadata-translator/` and `.local/accept/config/plugin-data/metadata-translator/` respectively. No extra plugin-specific mount is needed. Disable/uninstall through Stash and refresh the browser to remove loaded UI patches. Data cleanup is explicit and does not modify original scene metadata.
+
+## Development
+
+Use Go 1.24.4+, Node.js 24, Python, and the repository's Docker-based Stash workflow:
+
+```bash
+make setup
+make check test build
+make dev
+make test-ui
+make test-integration
+make accept
+```
+
+`make build-backend` cross-compiles both Linux binaries into the ignored `bin/` directory. Source lives in `backend/metadata-translator/`; binaries and local databases must not be committed. Plugin packaging includes the generated binaries and accounts for backend source changes in package versions.
+
+Automated backend and Raw Plugin process tests use local synthetic Stash/model services. Browser tests use synthetic library responses and mocked plugin operations. They do not send actual library content to a translation provider. `make test-integration` also launches a disposable real Stash instance to verify its task queue and interrupted-request recovery. It uses a cached Stash image after `make dev` or `make test-ui`. The native UI integration is tested against the repository's pinned Stash image; themes or upstream component changes may require new adapters.
+
+See the [design document](../../docs/metadata-translator-design.md) for protocol and module boundaries.

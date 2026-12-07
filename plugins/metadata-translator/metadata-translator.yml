@@ -1,0 +1,33 @@
+name: Metadata Translator
+description: Translate scene titles and details without modifying original metadata.
+version: "0.1.0"
+url: https://github.com/leothevan2444/stash-plugins
+interface: raw
+exec:
+  - sh
+  - '{pluginDir}/backend.sh'
+# A native setting descriptor mounts the custom PluginSettings manager.
+settings:
+  configuration:
+    displayName: Metadata Translator settings
+    description: Configure translation and the server-side provider connection.
+    type: STRING
+tasks:
+  - name: Translate pending items
+    description: Process a bounded batch from the persistent translation queue.
+    defaultArgs:
+      version: 1
+      operation: resume
+ui:
+  javascript:
+    - locale.js
+    - events.js
+    - store.js
+    - presentation.js
+    - sync.js
+    - model-settings.js
+    - management-dialogs.js
+    - controls.js
+    - metadata-translator.js
+  css:
+    - metadata-translator.css

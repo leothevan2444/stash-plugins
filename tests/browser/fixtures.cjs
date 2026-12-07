@@ -2,7 +2,7 @@ const poster = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://ww
 function scene(id, overrides = {}) {
   return {
     __typename: 'Scene', id, title: `Example film ${id}`, code: `ABP-${100 + Number(id)}`,
-    details: 'Original scene description', director: '', urls: [],
+    details: 'Original scene details', director: '', urls: [],
     created_at: '2026-01-20T00:00:00Z', updated_at: '2026-01-21T00:00:00Z',
     captions: [], sceneStreams: [], custom_fields: {}, play_history: [], o_history: [], last_played_at: null, date: '2026-01-20', production_date: null,
     rating100: 80, o_counter: 0, organized: false, interactive: false, interactive_speed: null,
@@ -29,14 +29,20 @@ const scenes = [
   scene('3', { code: null, title: 'Uncoded scene', performers: [] }),
   scene('4', { code: 'LONG-1234567890-EXTRA-LONG-CODE', title: 'A very long original title '.repeat(8), performers: [{ __typename: 'Performer', alias_list: [], urls: [], tags: [], stash_ids: [], custom_fields: {}, birthdate: null, scene_count: 1, image_count: 0, gallery_count: 0, group_count: 0, id: 'long-name', name: 'A very long performer name '.repeat(5), disambiguation: null, gender: 'FEMALE', favorite: false, image_path: null }] }),
 ];
-async function mockLibrary(page) {
+async function mockLibrary(page, options = {}) {
   // Keep the real application and plugin loader; replace only browser responses.
   // Synthetic covers prevent screenshots from containing private media artwork.
   await page.route('**/graphql', async route => {
     const body = route.request().postDataJSON();
     const response = await route.fetch();
     const result = await response.json();
-    if (result.data?.configuration) {
+    if (Array.isArray(result.data?.plugins)) {
+      // Enable translation only in tests that mock every Translator operation.
+      if (!options.withTranslator) result.data.plugins = result.data.plugins.filter(plugin => plugin.id !== 'metadata-translator');
+      if (options.withoutJAV) result.data.plugins = result.data.plugins.filter(plugin => plugin.id !== 'jav-enhancer');
+      if (options.reversePlugins) result.data.plugins.reverse();
+    }
+    if (result.data?.configuration?.interface) {
       result.data.configuration.interface.language = 'en-GB';
       result.data.configuration.interface.wallShowTitle = false;
       result.data.configuration.interface.wallPlayback = 'image';

@@ -21,7 +21,7 @@
             h("h3", { className: "jav-detail-code", dir: "auto" }, metadata.code),
             metadata.title ? h("p", { className: "jav-detail-title", dir: "auto" }, metadata.title) : null));
       }
-      if (!node.props.children || typeof node.type !== "string" && node.type !== React.Fragment) return node;
+      if (!node.props.children || typeof node.type !== "string" && node.type !== React.Fragment && node.props.stashScenePresentation !== 1) return node;
       return React.cloneElement(node, null, React.Children.map(node.props.children, enhance));
     }
     return enhance(result);
