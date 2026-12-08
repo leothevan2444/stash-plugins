@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Show currently translating scenes in native task queue entries, including studio codes, original titles, detail links and full metadata tooltips.
+- Update concurrent scene lists on individual completion through native task events and read-only snapshots, without periodic polling.
+- Preserve native progress, stop controls, errors and dispatch-token ownership; handle responsive mounts and discard late snapshots after task completion.
+- Set each worker's attempt budget to its captured concurrency multiplied by five, retaining the time limit and scheduling remaining work at the back of the queue.
+- Keep active batch concurrency and limits stable when settings change; add regressions for batch boundaries, remaining work, cancellation and queue presentation.
+
 ## 0.2.0
 
 - Add provider-specific Chat Completions body parameters shared by translations and connection tests, with protected core fields and sanitized parameter diagnostics.

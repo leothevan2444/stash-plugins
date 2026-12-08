@@ -107,3 +107,5 @@
 .mt-json-error-empty::after { content:'\00a0'; }
 
 .mt-task-id { display:inline-block; max-width:16ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; color:inherit; }
+.job-table .mt-queue-original { display: none; }
+.job-table .mt-queue-details .job-subtask { overflow-wrap: anywhere; }

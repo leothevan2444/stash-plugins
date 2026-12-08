@@ -537,6 +537,16 @@ func (a *App) Worker(ctx context.Context, token string) (any, error) {
 		}
 	}()
 	initialPending := a.pendingFields()
+	var progressMu sync.Mutex
+	// Individual completions must notify the native queue even while another
+	// scene in the same parallel group is still running. Never call inside a transaction.
+	pulse := func() {
+		progressMu.Lock()
+		defer progressMu.Unlock()
+		if a.Progress != nil {
+			a.Progress(max(0, min(1, 1-float64(a.pendingFields())/float64(max(initialPending, 1)))))
+		}
+	}
 	if a.Progress != nil {
 		a.Progress(0)
 	}
@@ -547,13 +557,15 @@ func (a *App) Worker(ctx context.Context, token string) (any, error) {
 	}()
 	start := time.Now()
 	started := 0
-	for started < 10 && time.Since(start) < 30*time.Second {
+	// Use the same configuration snapshot for concurrency and the five-group budget.
+	batchLimit := c.Concurrency * 5
+	for started < batchLimit && time.Since(start) < 30*time.Second {
 		enabled, err := a.Host.Enabled(ctx)
 		if err != nil || !enabled {
 			break
 		}
 		group := [][]work{}
-		for i := 0; i < c.Concurrency && started < 10; i++ {
+		for i := 0; i < c.Concurrency && started < batchLimit; i++ {
 			items, err := a.claim(ctx, token)
 			if err != nil {
 				return nil, err
@@ -577,20 +589,18 @@ func (a *App) Worker(ctx context.Context, token string) (any, error) {
 			}
 			continue
 		}
-		if a.Progress != nil {
-			a.Progress(max(0, min(1, 1-float64(a.pendingFields())/float64(max(initialPending, 1)))))
-		}
+		pulse()
 		var wg sync.WaitGroup
 		errs := make(chan error, len(group))
 		for _, items := range group {
 			wg.Add(1)
-			go func(v []work) { defer wg.Done(); errs <- a.translate(ctx, token, c, v) }(items)
+			go func(v []work) {
+				defer wg.Done()
+				defer pulse()
+				errs <- a.translate(ctx, token, c, v)
+			}(items)
 		}
 		wg.Wait()
-		if a.Progress != nil {
-			total := max(initialPending, 1)
-			a.Progress(max(0, min(1, 1-float64(a.pendingFields())/float64(total))))
-		}
 		close(errs)
 		for err := range errs {
 			if err != nil {

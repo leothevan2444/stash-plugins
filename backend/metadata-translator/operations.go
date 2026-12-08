@@ -227,6 +227,14 @@ func (a *App) Handle(ctx context.Context, r Request) (any, error) {
 		return nil, fail("unsupported_protocol", "Unsupported Metadata Translator protocol version.")
 	}
 	switch r.Operation {
+	case "runtime.status":
+		p, e := decode[struct {
+			Tokens []string `json:"tokens"`
+		}](r.Payload)
+		if e != nil {
+			return nil, e
+		}
+		return a.RuntimeStatus(ctx, p.Tokens)
 	case "resume":
 		return map[string]string{"dispatch_error": a.Kick(ctx)}, nil
 	case "settings.get":

@@ -19,9 +19,10 @@
   const events = modules.createTaskEvents();
   const store = modules.createStore(modules, rpc, root.localStorage, events);
   const context = { api, React, h, store, rpc, events, helpers: modules };
+  const QueuePresentation = modules.createQueuePresentation(context);
   const controls = modules.createControls(context); Object.assign(context, controls);
   modules.installPresentation(context);
-  api.patch.after('MainNavBar.UtilityItems', (_props, ...rest) => h(React.Fragment, null, h(controls.TaskEventsBridge), h(controls.Toolbar), rest.at(-1)));
+  api.patch.after('MainNavBar.UtilityItems', (_props, ...rest) => h(React.Fragment, null, h(controls.TaskEventsBridge), h(QueuePresentation), h(controls.Toolbar), rest.at(-1)));
   api.patch.after('PluginSettings', (props, ...rest) => props.pluginID === 'metadata-translator' ? h(controls.Manager) : rest.at(-1));
   api.patch.after('FilteredSceneList', (props, ...rest) => {
     function visit(node) {

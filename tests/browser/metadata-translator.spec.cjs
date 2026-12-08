@@ -19,14 +19,16 @@ async function translator(page, options = {}) {
     return (state.config.scene_label === 'code' ? metadata?.code : state.config.scene_label === 'title' ? metadata?.title : '') || String(id);
   };
   const live = new Set(); state.liveSubscriptions = 0;
+  state.runtimeEntries = options.runtimeEntries || [];
+  const nativeJob = { __typename: 'Job', id: 'synthetic-native-job', status: 'RUNNING', description: '', progress: .5, subTasks: [], addTime: new Date().toISOString(), startTime: new Date().toISOString(), endTime: null, error: null };
   state.emitTask = (status = 'FINISHED', description = 'Running plugin task: Metadata Translator synthetic') => {
-    for (const stream of live) stream.ws.send(JSON.stringify({ id: stream.id, type: 'next', payload: { data: { jobsSubscribe: { __typename: 'JobStatusUpdate', type: status === 'FINISHED' ? 'REMOVE' : 'UPDATE', job: { __typename: 'Job', id: 'synthetic-native-job', status, description, progress: status === 'FINISHED' ? 1 : .5 } } } } }));
+    for (const stream of live) stream.ws.send(JSON.stringify({ id: stream.id, type: 'next', payload: { data: { jobsSubscribe: { __typename: 'JobStatusUpdate', type: status === 'FINISHED' ? 'REMOVE' : 'UPDATE', job: { ...nativeJob, status, description, progress: status === 'FINISHED' ? 1 : .5 } } } } }));
   };
   await page.routeWebSocket('**/graphql', ws => {
     const server = ws.connectToServer(), owned = new Set();
     ws.onMessage(raw => {
       const message = JSON.parse(String(raw));
-      if (message.type === 'subscribe' && message.payload?.query.includes('MetadataTranslatorJobs')) {
+      if (message.type === 'subscribe' && (message.payload?.query.includes('MetadataTranslatorJobs') || (options.nativeJobs && message.payload?.query.includes('jobsSubscribe')))) {
         const stream = { ws, id: message.id }; owned.add(stream); live.add(stream); state.liveSubscriptions = live.size; return;
       }
       if (message.type === 'complete' && [...owned].some(stream => stream.id === message.id)) {
@@ -40,6 +42,9 @@ async function translator(page, options = {}) {
   await page.route('**/graphql', async route => {
     const body = route.request().postDataJSON();
     const args = body.variables?.args;
+    if (options.nativeJobs && body.query.includes('jobQueue') && !body.query.includes('runPluginOperation')) {
+      await route.fulfill({ json: { data: { jobQueue: options.nativeJobs.map(job => ({ ...nativeJob, ...job })) } } }); return;
+    }
     if (!body.query.includes('runPluginOperation') || !body.query.includes('metadata-translator')) return route.fallback();
     calls.push(args);
     if (options.deferOperations?.includes(args.operation)) await new Promise(resolve => { state.releaseOperations[args.operation] = resolve; });
@@ -48,6 +53,7 @@ async function translator(page, options = {}) {
     }
     let data;
     switch (args.operation) {
+      case 'runtime.status': data = state.runtimeEntries.filter(entry => args.payload.tokens.includes(entry.token)); break;
       case 'settings.get': data = { config: state.config, key_configured: state.secret }; if (options.deferSettingsRead) await new Promise(resolve => { state.releaseSettingsRead = resolve; }); break;
       case 'settings.update': if (options.deferSettings) await new Promise(resolve => { state.releaseSettings = resolve; }); if (options.rejectSettings) { await route.fulfill({ json: { data: { runPluginOperation: { version: 1, ok: false, error: { message: 'Unable to save settings.' } } } } }); return; } state.config = args.payload.config; if (Object.hasOwn(args.payload, 'api_key')) state.secret = !!args.payload.api_key; data = { config: state.config, key_configured: state.secret }; break;
       case 'models.list': if (options.failModels) { await route.fulfill({ json: { data: { runPluginOperation: { version: 1, ok: false, error: { message: 'Model listing returned HTTP 404. You can still enter a model manually.' } } } } }); return; } data = { models: options.models || ['alpha-model', 'beta-model'] }; break;
@@ -1579,4 +1585,61 @@ for (const width of [1440,390]) test(`task list starts with the same unique ID a
   await row.getByRole('button', {name:'Details',exact:true}).click();
   const dialog = page.getByRole('dialog', {name:'Task details',exact:true}); await expect(dialog).toContainText(`Task: ${id}`);
   await dialog.locator('.modal-footer').getByRole('button', {name:'Close',exact:true}).click(); await expect(dialog).toHaveCount(0);
+});
+
+
+test('native queue shows all active scenes and follows individual completions without polling', async ({ page }) => {
+  const token = 'a'.repeat(32), description = `Running plugin task: Metadata Translator ${token}`;
+  const scene = id => ({ entity_id: id, target_locale: 'en', scene_ref: { id, code: `TEST-00${id}`, title: `Original scene ${id}` } });
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  const { calls, state } = await translator(page, { config: { auto_translate: false },
+    nativeJobs: [{ description }, { id: 'unrelated-job', description: 'Scanning library', status: 'READY' }],
+    runtimeEntries: [{ token, state: 'running', scenes: [scene('1'), scene('2')] }],
+  });
+  await page.goto('/settings?tab=tasks');
+  const row = page.locator('.job-table .job').filter({ has: page.locator('.mt-queue-label') });
+  await expect(row).toHaveCount(1);
+  await expect(row.locator('.mt-queue-label')).toHaveText('Metadata Translator');
+  await expect(row.locator('.mt-queue-original')).toBeHidden();
+  await expect(row.locator('.mt-queue-details .job-subtask')).toHaveCount(2);
+  await expect(row.getByRole('link', { name: 'TEST-001 · Original scene 1' })).toHaveAttribute('title', 'ID: 1\nStudio code: TEST-001\nTitle: Original scene 1');
+  await expect(row.locator('button.stop')).toBeVisible();
+  await expect(page.getByText('Scanning library', { exact: true })).toBeVisible();
+  const reads = () => calls.filter(call => call.operation === 'runtime.status').length;
+  const before = reads(); await page.waitForTimeout(1000); expect(reads()).toBe(before);
+  state.runtimeEntries[0].scenes = [scene('2')]; state.emitTask('RUNNING', description);
+  await expect(row.locator('.mt-queue-details .job-subtask')).toHaveCount(1);
+  await expect(row.locator('.mt-queue-details')).toContainText('TEST-002');
+  await expect(row.locator('.mt-queue-details')).not.toContainText('TEST-001');
+  // A late snapshot must never resurrect details after a native terminal event.
+  state.emitTask('FINISHED', description);
+  await expect(row.locator('.mt-queue-details')).toBeEmpty();
+  await page.goto('/scenes?disp=0');
+  await expect(page.locator('.mt-queue-label')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+
+test('native terminal status discards delayed scene snapshots and page reentry recovers labels', async ({ page }) => {
+  const token = 'b'.repeat(32), description = `Running plugin task: Metadata Translator ${token}`;
+  const { state } = await translator(page, { config: { auto_translate: false }, nativeJobs: [{ description }],
+    deferOperations: ['runtime.status'], runtimeEntries: [{ token, state: 'running', scenes: [{ entity_id: '1', target_locale: 'en', scene_ref: { id: '1', code: '', title: '' } }] }],
+  });
+  await page.goto('/settings?tab=tasks');
+  const row = page.locator('.job-table .job').filter({ has: page.locator('.mt-queue-label') });
+  await expect.poll(() => !!state.releaseOperations['runtime.status']).toBe(true);
+  state.emitTask('FINISHED', description);
+  await expect(row.locator('.job-status')).toHaveClass(/finished/);
+  state.releaseOperations['runtime.status']();
+  await expect(row.locator('.mt-queue-details')).toBeEmpty();
+  await page.goto('/scenes?disp=0');
+  await expect(page.locator('.mt-queue-label')).toHaveCount(0);
+  state.releaseOperations['runtime.status'] = null;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/settings?tab=tasks');
+  await expect.poll(() => !!state.releaseOperations['runtime.status']).toBe(true);
+  state.releaseOperations['runtime.status']();
+  await expect(row.locator('.mt-queue-label')).toHaveCount(1);
+  await expect(row.locator('.mt-queue-details').getByRole('link', { name: '1', exact: true })).toHaveAttribute('href', '/scenes/1');
+  await expect(row.locator('button.stop')).toBeVisible();
 });
