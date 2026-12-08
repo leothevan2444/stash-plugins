@@ -73,7 +73,7 @@ After each change:
 
 Metadata Translator uses a Go Raw Plugin backend. `make build-backend` cross-compiles static Linux amd64/arm64 binaries into the ignored `plugins/metadata-translator/bin/` directory. Source is in `backend/metadata-translator/`. `make dev`, `make test`, and `make build` build these binaries automatically. Stash itself does not need Go installed.
 
-Both local instances keep Metadata Translator data in their own configuration volumes under `config/plugin-data/metadata-translator/` (container path `/root/.stash/plugin-data/metadata-translator/`). Credentials and translated text are never packaged. Tests use synthetic local Stash/model services; they do not configure a live provider or send actual library metadata. The isolated integration test uses a non-root custom configuration path to verify that the backend automatically follows the directory supplied by Stash. The Raw Plugin runtime test also covers a configuration path containing spaces and URI-special characters.
+Both local instances keep Metadata Translator data in their own configuration volumes under `config/plugin-data/metadata-translator/` (container path `/root/.stash/plugin-data/metadata-translator/`). Credentials and translated text are never packaged. Tests use synthetic local Stash/model services; they do not configure a live provider or send actual library metadata. The isolated integration test uses a non-root custom configuration path to verify that the backend automatically follows the directory supplied by Stash. It downloads the pinned Stash image when missing, so it can run on a clean runner before browser tests or local service startup. Docker command failures retain their original error output; container logs are collected only after a successful start. The Raw Plugin runtime test also covers a configuration path containing spaces and URI-special characters.
 
 ## Packaging and installation testing
 
@@ -127,13 +127,15 @@ To reset an instance, run `make down`, verify the path, and manually delete `.lo
 
 Pull requests and pushes to `main` run **Check plugins**: metadata/syntax validation, unit and packaging tests, package builds, Compose validation and `git diff --check`. They do not run the complete browser suite or the disposable real-Stash integration suite. Browser-related changes also run `make test-ui-smoke`, which selects four `@smoke` tests covering JAV card interaction, scene details, translation display and the native settings manager. Plugin documentation-only changes skip browser tests. Manual Check runs include the smoke suite. New pushes cancel obsolete Check runs for the same branch or pull request.
 
-Before releasing, open **Actions → Validate release and deploy → Run workflow**:
+After a push to `main`, a successful Check job uploads the `_site/` package built by that run. Its dependent deployment job publishes the same artifact to GitHub Pages, without a second checkout or rebuild. Failed or canceled checks leave the published source unchanged. Pull requests and manually triggered Check runs do not deploy. The automatic path does not run the full browser or real-Stash integration suites.
+
+For larger changes or important releases, open **Actions → Validate release and deploy → Run workflow**:
 
 1. Select the branch or tag to validate. Leave **publish** unchecked for a validation-only run.
 2. The workflow runs basic checks/builds, the disposable real-Stash integration suite, and the complete browser regression suite.
 3. To publish, select `main` and check **publish**. The workflow validates that exact checkout again and uploads the generated `_site/` only after all checks pass. The dependent deployment job publishes that same artifact to GitHub Pages.
 
-Publishing from another branch is rejected. Pushes no longer deploy automatically. Release runs are serialized; a normal Check run cannot cancel a release run. A failed or canceled validation cannot publish a package. Full validation remains available locally through `make check test build test-integration test-ui`; run focused tests during development and full validation before a release.
+Manual publishing from another branch is rejected. Full-validation runs are serialized; a normal Check run cannot cancel a full-validation run. Automatic and manual deployment jobs share the `github-pages` concurrency group, so they cannot deploy simultaneously. A failed or canceled validation cannot publish a package. Full validation remains available locally through `make check test build test-integration test-ui`; run focused tests during development and full validation before an important release. Routine pushes publish automatically after lightweight checks and any applicable smoke tests, so no manual release step is required for ordinary updates.
 
 CI uses a fixed Ubuntu runner version and dependency caches, with the same Go build-cache path used by the Makefile and backend builder. Browser tests keep one worker and no retries. With `CI` set, the suite stops after three failures or ten minutes; smoke steps have an additional five-minute cap. Local browser runs retain unrestricted suite length. These limits bound repeated failures rather than hiding them.
 

@@ -56,6 +56,6 @@ See the [local development guide](docs/development.md) for configuration, port c
 
 ## Publishing
 
-In the GitHub repository, set **Settings → Pages → Source** to **GitHub Actions**. Pushes and pull requests run basic checks, with four browser smoke tests for relevant changes. Full browser and real-Stash integration tests run manually through **Actions → Validate release and deploy**. Leave **publish** unchecked to validate only; select `main` and check **publish** to deploy `_site/` after all release checks pass. Pushes do not publish automatically. See [the development guide](docs/development.md#ci-and-publishing) for details.
+In the GitHub repository, set **Settings → Pages → Source** to **GitHub Actions**. Pushes and pull requests run basic checks, with four browser smoke tests for relevant changes. Successful pushes to `main` automatically publish the checked `_site/` package to GitHub Pages; failed or canceled checks leave the published source unchanged. Pull requests do not deploy. Full browser and real-Stash integration tests remain available manually through **Actions → Validate release and deploy**. Leave **publish** unchecked to validate only; select `main` and check **publish** to deploy after full validation. See [the development guide](docs/development.md#ci-and-publishing) for details.
 
 Default license: [AGPL-3.0](LICENCE).

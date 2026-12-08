@@ -78,3 +78,27 @@ jobs:
       - name: Stop development services
         if: always() && steps.changes.outputs.smoke == 'true'
         run: make down
+      - name: Upload checked Pages package
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}main/index.yml
+    steps:
+      - name: Deploy the checked package
+        id: deployment
+        uses: actions/deploy-pages@v5

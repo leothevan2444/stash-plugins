@@ -58,9 +58,12 @@ def run(image):
     with tempfile.TemporaryDirectory(prefix='translator-check-', dir=state_root) as directory:
         state = Path(directory)
         (state / 'plugins/local').mkdir(parents=True)
+        container_started = False
         try:
             # Use a non-root custom path to verify the backend follows Stash's supplied directory.
-            subprocess.run(['docker', 'run', '-d', '--pull=never', '--name', container, '--network', 'host', '--user', f'{os.getuid()}:{os.getgid()}', '-e', f'STASH_PORT={port}', '-e', 'STASH_HOST=127.0.0.1', '-e', 'STASH_CONFIG_FILE=/config/config.yml', '-e', 'HOME=/config', '-e', 'USER=translator-test', '-v', f'{state}:/config', '-v', f'{ROOT / "plugins"}:/config/plugins/local:ro', '-w', '/config', image], check=True, capture_output=True, text=True)
+            # Integration tests must also run on a clean runner before any UI tests.
+            subprocess.run(['docker', 'run', '-d', '--pull=missing', '--name', container, '--network', 'host', '--user', f'{os.getuid()}:{os.getgid()}', '-e', f'STASH_PORT={port}', '-e', 'STASH_HOST=127.0.0.1', '-e', 'STASH_CONFIG_FILE=/config/config.yml', '-e', 'HOME=/config', '-e', 'USER=translator-test', '-v', f'{state}:/config', '-v', f'{ROOT / "plugins"}:/config/plugins/local:ro', '-w', '/config', image], check=True, capture_output=True, text=True)
+            container_started = True
             endpoint = f'http://127.0.0.1:{port}/graphql'
 
             def gql(query, variables=None):
@@ -171,9 +174,12 @@ def run(image):
             assert all(item['attempts'] == 2 for item in fields), fields
             assert len(calls) == 3, calls
             print('Real Stash Raw Plugin integration passed: native queue and WebSocket progress events, authenticated source reads, provider, cache, originals, restart persistence, and interrupted-request recovery.')
-        except Exception:
-            logs = subprocess.run(['docker', 'logs', container], capture_output=True, text=True)
-            print('\n'.join(line for line in (logs.stdout + logs.stderr).splitlines() if any(word in line.lower() for word in ('plugin', 'erro', 'warn', 'panic')))[-12000:])
+        except Exception as error:
+            if isinstance(error, subprocess.CalledProcessError):
+                print(f'Subprocess failed (exit {error.returncode}):\n{error.stderr or error.stdout or str(error)}', flush=True)
+            if container_started:
+                logs = subprocess.run(['docker', 'logs', container], capture_output=True, text=True)
+                print('\n'.join(line for line in (logs.stdout + logs.stderr).splitlines() if any(word in line.lower() for word in ('plugin', 'erro', 'warn', 'panic')))[-12000:])
             raise
         finally:
             if observer is not None:
