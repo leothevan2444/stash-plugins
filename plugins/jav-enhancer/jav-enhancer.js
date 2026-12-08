@@ -13,7 +13,7 @@
   "use strict";
   function install(api) {
     if (!api?.React || typeof api.patch?.after !== "function") {
-      console.warn("JAV Enhancer: Stash v0.32.0 UI plugin API is required.");
+      console.warn("JAV Enhancer: the required Stash UI plugin API is unavailable.");
       return false;
     }
     const installed = Symbol.for("stash.jav-enhancer.installed");

@@ -11,7 +11,7 @@
   const ModelSetting = context.helpers.createModelSetting(context);
   const ParameterSetting = context.helpers.createParameterSetting(context);
   const useAutoSync = context.helpers.createAutoSync(React, context.events);
-  const useRevision = () => React.useSyncExternalStore(store.subscribe, store.snapshot);
+  const useRevision = context.helpers.createRevisionHook(React, store);
   function useText() { const intl = api.libraries.Intl.useIntl(); return (en, zh) => intl.locale.startsWith('zh') ? zh : en; }
   function Busy({ busy, disabled, children, variant = 'secondary', size = 'sm', buttonRef, ...props }) {
     return h(Button, { type: 'button', ref: buttonRef, variant, size, disabled: busy || disabled, ...props },

@@ -4,6 +4,12 @@ Translate scene titles and details for browsing without changing the original li
 
 Release notes: [Changelog](CHANGELOG.md).
 
+## Stash compatibility
+
+Supported test targets are **Stash v0.31.1 and v0.32.0**. Use **Metadata Translator v0.3.1 or later** on v0.31.1. Version 0.3.0 calls `useSyncExternalStore`, which the host's React 17 does not provide, and can cause a blank Web UI. Version 0.3.1 adds a subscription fallback; newer React hosts keep their native hook.
+
+Other Stash releases are not guaranteed to work. On **v0.29.3 and v0.30.1**, the subscription fix allows tested display, settings and queue features to work, and isolated backend integration checks pass, but the scene-list batch actions remain unavailable because the native `FilteredSceneList` extension point is missing. Backend compatibility alone does not imply that every UI action works. Development builds and later releases require separate validation.
+
 ## Installation
 
 Install **Metadata Translator** from this repository's plugin source, then refresh the browser:

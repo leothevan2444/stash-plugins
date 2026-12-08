@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Support React 17 hosts through a shared store-subscription hook while retaining native `useSyncExternalStore` on newer React versions.
+- Fix the blank Stash Web UI caused by mounting translation controls on Stash v0.31.1; recheck snapshots when subscribing and clean up listeners on unmount.
+- Cover the legacy subscription path in the existing four-test smoke suite, including translation display and navigation.
+
 ## 0.3.0
 
 - Show currently translating scenes in native task queue entries, including studio codes, original titles, detail links and full metadata tooltips.

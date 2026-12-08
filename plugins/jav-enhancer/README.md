@@ -4,6 +4,10 @@ Improve JAV browsing and scene detail pages using the metadata already stored in
 
 ## Requirements and scope
 
+Supported test targets are **Stash v0.31.1 and v0.32.0**, using the native layouts. Grid, list, preview wall, scene details, selection, navigation and narrow-screen behavior are covered by browser regressions.
+
+Other releases are not guaranteed to work. On **v0.29.3 and v0.30.1**, grid enhancement works in the compatibility checks, but list and preview-wall enhancement do not: those versions do not expose the required `SceneList` extension point. Older detail-page structures also differ from the supported test targets. Development builds and later releases require separate validation.
+
 A non-empty **Studio code** (`code`) activates the enhancement. The plugin uses that value as the scene code without guessing from file names or checking StashBox membership. Non-JAV scenes with codes are also enhanced; scenes without codes keep their native presentation.
 
 The plugin uses existing metadata. It does not scrape, make additional API requests, change stored metadata, or require another plugin. There are no plugin settings in this release.

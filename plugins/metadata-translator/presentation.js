@@ -4,7 +4,7 @@
 })(globalThis, function installPresentation(context) {
   'use strict';
   const { api, store, h, React, helpers, SceneActions, SceneActionsProvider, SceneMenuActions, SceneFeedback } = context;
-  const useRevision = () => React.useSyncExternalStore(store.subscribe, store.snapshot);
+  const useRevision = helpers.createRevisionHook(React, store);
   function useVisible(selector, dependency) {
     const [visible, setVisible] = React.useState(false);
     React.useEffect(() => {

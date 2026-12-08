@@ -21,6 +21,14 @@ The source becomes available after GitHub Pages is enabled and deployment succee
 
 JAV Enhancer uses existing metadata and enhances scenes with a non-empty **Studio code**. It does not scrape or modify library metadata. See the [plugin README](plugins/jav-enhancer/README.md) for layout behavior, selection controls, theme compatibility, and the rename from JAV Scene Cards.
 
+## Stash compatibility
+
+The supported test targets are **Stash v0.31.1 and v0.32.0**. On v0.31.1, use **Metadata Translator v0.3.1 or later**: v0.3.0 assumes a React API unavailable on that host and can prevent the Web UI from rendering.
+
+Other Stash releases, including development builds, are not covered by this support statement. On v0.29.3 and v0.30.1, JAV Enhancer's list and preview-wall enhancements and Metadata Translator's batch actions lack the required native extension points. The React compatibility fix does not provide those missing features. See each plugin README for details.
+
+See the [validation record and failure-isolation proposal](docs/plugin-compatibility.md) for test scope and planned safeguards.
+
 ## Local development
 
 Requirements: Python 3.10+ with venv/pip, Node.js 24, Go 1.24.4+, Make, Git, Docker Engine, and Docker Compose v2.20+.

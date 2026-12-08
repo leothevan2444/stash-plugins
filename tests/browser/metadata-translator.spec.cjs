@@ -98,7 +98,7 @@ async function editSetting(page, field, value) {
 }
 
 
-test('global switch translates visible cards in batches and keeps code and native selection intact', { tag: '@smoke' }, async ({ page }) => {
+test('global switch translates visible cards in batches and keeps code and native selection intact', async ({ page }) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   const { calls } = await translator(page, { config: { auto_translate: false } });
   await page.goto('/scenes?disp=0');
@@ -506,24 +506,24 @@ test('connection test uses an initially empty status area without adding result 
   const row = manager.locator('#mt-setting-connection');
   await row.scrollIntoViewIfNeeded();
   const beforeRows = await manager.locator('.mt-settings .setting').count();
-  await expect(row.getByRole('status')).toBeEmpty();
+  await expect(row.locator('[role="status"][aria-live="polite"]')).toBeEmpty();
   await row.getByRole('button', { name: 'Test connection', exact: true }).click();
   try {
-    await expect(row.getByRole('status').first()).toHaveText('Testing connection…');
+    await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveText('Testing connection…');
     await expect.poll(() => typeof state.releaseConnection).toBe('function');
     state.releaseConnection();
-    await expect(row.getByRole('status')).toHaveText('Connection test passed.');
+    await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveText('Connection test passed.');
     expect(await manager.locator('.mt-settings .setting').count()).toBe(beforeRows);
     await expect(manager.locator('.mt-settings .mt-message')).toHaveCount(0);
     options.deferConnection = false; options.failConnection = true;
     await row.getByRole('button', { name: 'Test connection', exact: true }).click();
-    await expect(row.getByRole('status')).toHaveText('Translation service returned HTTP 401.');
-    await expect(row.getByRole('status')).toHaveClass(/text-danger/);
+    await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveText('Translation service returned HTTP 401.');
+    await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveClass(/text-danger/);
     await expect(manager.locator('.mt-settings .mt-message')).toHaveCount(0);
     expect(await manager.locator('.mt-settings .setting').count()).toBe(beforeRows);
     const language = manager.getByRole('combobox', { name: 'Translation language', exact: true });
     await language.selectOption('ja-JP'); await expect(language).toBeEnabled();
-    await expect(row.getByRole('status')).toBeEmpty();
+    await expect(row.locator('[role="status"][aria-live="polite"]')).toBeEmpty();
   } finally { state.releaseConnection?.(); }
 });
 
@@ -577,8 +577,8 @@ test('connection diagnostics show model troubleshooting in the existing status a
   const count = await manager.locator('.mt-settings .setting').count();
   const row = manager.locator('#mt-setting-connection');
   await row.getByRole('button', { name: 'Test connection', exact: true }).click();
-  await expect(row.getByRole('status')).toHaveText(message);
-  await expect(row.getByRole('status')).toHaveClass(/text-danger/);
+  await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveText(message);
+  await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveClass(/text-danger/);
   expect(await manager.locator('.mt-settings .setting').count()).toBe(count);
   await expect(row.getByRole('button', { name: 'Test connection', exact: true })).toBeEnabled();
 });
@@ -588,7 +588,7 @@ for (const failed of [false, true]) {
     await translator(page, { failConnection: failed });
     await page.goto('/settings?tab=plugins#metadata-translator');
     await page.locator('.mt-page').getByRole('tab', { name: 'Settings', exact: true }).click();
-    const row = page.locator('#mt-setting-connection'), status = row.getByRole('status'), button = row.getByRole('button', { name: 'Test connection', exact: true });
+    const row = page.locator('#mt-setting-connection'), status = row.locator('[role="status"][aria-live="polite"]'), button = row.getByRole('button', { name: 'Test connection', exact: true });
     await expect(button).toBeEnabled();
     await page.clock.install();
     await button.click();
@@ -621,7 +621,7 @@ for (const width of [1280, 390]) {
     await row.scrollIntoViewIfNeeded();
     const before = await button.boundingBox(), rowBefore = await row.boundingBox();
     await button.click();
-    await expect(row.getByRole('status')).toContainText('HTTP 404');
+    await expect(row.locator('[role="status"][aria-live="polite"]')).toContainText('HTTP 404');
     const after = await button.boundingBox(), rowAfter = await row.boundingBox();
     expect(Math.abs(after.x - before.x)).toBeLessThan(2);
     expect(Math.abs((after.y - rowAfter.y) - (before.y - rowBefore.y))).toBeLessThan(2);
@@ -638,16 +638,16 @@ test('a new connection test cancels the previous result expiry', async ({ page }
   await page.locator('.mt-page').getByRole('tab', { name: 'Settings', exact: true }).click();
   const row = page.locator('#mt-setting-connection'), button = row.getByRole('button', { name: 'Test connection', exact: true });
   await page.clock.install();
-  await button.click(); await expect(row.getByRole('status')).toHaveText('Connection test passed.');
+  await button.click(); await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveText('Connection test passed.');
   await expect(button).toBeEnabled(); await button.evaluate(node => node.blur()); await page.mouse.move(0, 0);
   await page.clock.fastForward(4000);
   options.failConnection = true;
-  await button.click(); await expect(row.getByRole('status')).toContainText('HTTP 401');
+  await button.click(); await expect(row.locator('[role="status"][aria-live="polite"]')).toContainText('HTTP 401');
   await expect(button).toBeEnabled(); await button.evaluate(node => node.blur()); await page.mouse.move(0, 0);
   await page.clock.fastForward(2000);
-  await expect(row.getByRole('status')).toContainText('HTTP 401');
+  await expect(row.locator('[role="status"][aria-live="polite"]')).toContainText('HTTP 401');
   await page.clock.fastForward(19000);
-  await expect(row.getByRole('status')).toBeEmpty();
+  await expect(row.locator('[role="status"][aria-live="polite"]')).toBeEmpty();
 });
 
 
@@ -1642,4 +1642,31 @@ test('native terminal status discards delayed scene snapshots and page reentry r
   await expect(row.locator('.mt-queue-label')).toHaveCount(1);
   await expect(row.locator('.mt-queue-details').getByRole('link', { name: '1', exact: true })).toHaveAttribute('href', '/scenes/1');
   await expect(row.locator('button.stop')).toBeVisible();
+});
+
+
+test('legacy React subscription fallback updates controls and survives navigation', { tag: '@smoke' }, async ({ page }) => {
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  await translator(page, { config: { auto_translate: false } });
+  await page.route('**/plugin/metadata-translator/javascript', async route => {
+    const response = await route.fetch();
+    const source = await response.text();
+    const entry = 'const React = api.React, h = React.createElement;';
+    expect(source).toContain(entry);
+    await route.fulfill({ response, body: source.replace(entry, 'const React = { ...api.React, useSyncExternalStore: undefined }, h = React.createElement;') });
+  });
+  await page.goto('/scenes?disp=0');
+  const card = page.locator('.scene-card').filter({ has: page.locator('[data-jav-scene-id="1"]') });
+  await expect(toggle(page)).toHaveText('Original');
+  await toggle(page).click();
+  await expect(card.locator('.card-section-title')).toHaveText('Translated title 1');
+  await toggle(page).click();
+  await expect(card.locator('.card-section-title')).toHaveText('Example film 1');
+  await page.goto('/settings?tab=plugins');
+  await expect(page.locator('.mt-page')).toBeVisible();
+  await expect(toggle(page)).toHaveText('Original');
+  await page.goto('/scenes?disp=0');
+  await toggle(page).click();
+  await expect(card.locator('.card-section-title')).toHaveText('Translated title 1');
+  expect(errors).toEqual([]);
 });

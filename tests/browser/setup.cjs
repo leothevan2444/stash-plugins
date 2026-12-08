@@ -11,7 +11,9 @@ module.exports = async function setup(config) {
     return result.data;
   }
   const { systemStatus, version } = await gql('{ systemStatus { status } version { version } }');
-  if (version.version !== 'v0.32.0') throw new Error('Browser tests require Stash v0.32.0');
+  if (!['v0.31.1', 'v0.32.0'].includes(version.version)) {
+    throw new Error('Browser tests require a validated Stash version: v0.31.1 or v0.32.0');
+  }
   if (systemStatus.status === 'SETUP') {
     await gql('mutation($input: SetupInput!) { setup(input: $input) }', { input: {
       configLocation: '/root/.stash/config.yml', stashes: [{ path: '/data', excludeVideo: false, excludeImage: true }],

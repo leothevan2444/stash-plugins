@@ -1,4 +1,4 @@
-# Metadata Translator v0.3.0 Design
+# Metadata Translator v0.3.1 Design
 
 ## Product contract
 
@@ -38,6 +38,8 @@ Management lists return `{items, total, page, page_size}`, default to 50 rows, a
 The task table starts with the logical task ID, identical to task details; a constrained monospace cell preserves the full ID as text and native title tooltip. This display does not change worker dispatch tokens or queue ownership.
 
 The complete manager (tasks, translations, and service settings) is rendered inside Stash's native PluginSettings extension. Management links target `/settings?tab=plugins#metadata-translator`. Only Metadata Translator's SettingGroup defaults to expanded and receives the anchor; other plugins and native settings navigation are preserved. No settings-page DOM is injected. The settings panel stays mounted across internal tab switches, refresh retains loaded content, and the manager uses a half-viewport scrollable panel (18–32 rem bounds) without scroll anchoring, keeping the page compact and navigation stable. Switching tabs resets the panel scroll position. The manager uses Bootstrap tabs, native Setting rows and ModalSetting edit dialogs, standard tables, status badges and alerts. Switches, language and field selections save immediately; text and numeric values save on native dialog confirmation. Pending saves disable other controls, and failures roll back optimistic values. API keys are edited in an empty password field and are never displayed. Configuration is grouped into display, service and execution sections. The `fields` preference is a non-empty subset of `title` and `details`, defaults to both, and is configured with checkboxes. On-demand, batch and scene actions use it; explicit per-field management actions remain field-specific. Backend previews and submissions default to the configured fields when none are supplied. The navbar contains only a native-styled icon-and-text display toggle before the native utility buttons; there is no separate management link. Public values are stored by the backend. `api_key` is accepted only as an optional update field and is never included in reads. Credential storage contains only `api_key`; it has no URL association. Changing the service base URL preserves the configured key and subsequent requests use it at the new URL. Redirects from the provider are not followed.
+
+`revision.js` shares the store subscription hook between card presentation and controls. Hosts exposing React 18+ use native `useSyncExternalStore`; React 17 hosts subscribe in a layout effect and immediately recheck the numeric revision to close the render/subscription gap. Unmount removes the listener. This avoids relying on a React API absent from Stash v0.31.1.
 
 ## Storage and concurrency
 
