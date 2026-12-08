@@ -26,7 +26,7 @@ function wallRowAligned(element) {
     && (!names || (Math.abs(date.top - names.top) < 1 && names.right <= date.left));
 }
 
-test('grid shows overlays without changing uncoded scenes or native content', async ({ page }) => {
+test('grid shows overlays without changing uncoded scenes or native content', { tag: '@smoke' }, async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await openView(page, 0);

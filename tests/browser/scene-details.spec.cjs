@@ -4,7 +4,7 @@ const { mockLibrary } = require('./fixtures.cjs');
 test.beforeEach(async ({ page }) => { await mockLibrary(page); });
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'wait' }); });
 
-test('detail identity preserves native controls without adding copy or navigation UI', async ({ page }) => {
+test('detail identity preserves native controls without adding copy or navigation UI', { tag: '@smoke' }, async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/scenes/1');

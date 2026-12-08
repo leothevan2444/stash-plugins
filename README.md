@@ -43,7 +43,8 @@ The instances keep separate settings and databases and share read-only test medi
 
 ```bash
 make check test build  # Validate metadata and syntax, run unit tests, and build packages
-make test-ui           # Run browser regressions in the pinned Playwright image
+make test-ui-smoke     # Run four core browser smoke tests
+make test-ui           # Run complete browser regressions in the pinned Playwright image
 make accept            # Rebuild packages and start the acceptance instance and source
 make logs              # Follow development Stash logs
 make down              # Stop both instances and the source, preserving local data
@@ -55,6 +56,6 @@ See the [local development guide](docs/development.md) for configuration, port c
 
 ## Publishing
 
-In the GitHub repository, set **Settings → Pages → Source** to **GitHub Actions**. Pushing plugin or build changes to `main` triggers validation and publishes `_site/`. You can also run the Deploy workflow manually.
+In the GitHub repository, set **Settings → Pages → Source** to **GitHub Actions**. Pushes and pull requests run basic checks, with four browser smoke tests for relevant changes. Full browser and real-Stash integration tests run manually through **Actions → Validate release and deploy**. Leave **publish** unchecked to validate only; select `main` and check **publish** to deploy `_site/` after all release checks pass. Pushes do not publish automatically. See [the development guide](docs/development.md#ci-and-publishing) for details.
 
 Default license: [AGPL-3.0](LICENCE).

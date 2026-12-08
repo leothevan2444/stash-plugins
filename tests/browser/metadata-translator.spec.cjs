@@ -98,7 +98,7 @@ async function editSetting(page, field, value) {
 }
 
 
-test('global switch translates visible cards in batches and keeps code and native selection intact', async ({ page }) => {
+test('global switch translates visible cards in batches and keeps code and native selection intact', { tag: '@smoke' }, async ({ page }) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   const { calls } = await translator(page, { config: { auto_translate: false } });
   await page.goto('/scenes?disp=0');
@@ -238,7 +238,7 @@ test('translation management paginates and searches older cached fields', async 
 });
 
 
-test('native plugin settings contain the complete manager', async ({ page }) => {
+test('native plugin settings contain the complete manager', { tag: '@smoke' }, async ({ page }) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await translator(page); await page.goto('/scenes?disp=0');
   // Use the native settings entry; no separate Translator navbar link exists.

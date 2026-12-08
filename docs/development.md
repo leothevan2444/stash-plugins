@@ -108,7 +108,8 @@ The installation test instance has no source mount, allowing it to test actual Z
 | `make logs` | Follow development logs; press Ctrl+C to stop viewing |
 | `make check` | Validate configuration, file references, and script syntax |
 | `make test` | Run packaging and plugin unit tests |
-| `make test-ui` | Start the development instance and run browser regressions in the pinned Playwright image |
+| `make test-ui-smoke` | Start the development instance and run four core browser smoke tests |
+| `make test-ui` | Start the development instance and run complete browser regressions in the pinned Playwright image |
 | `make test-integration` | Verify the native queue and restart recovery in a disposable Stash with synthetic metadata |
 | `make build-backend` | Cross-compile the Metadata Translator Raw Plugin for Linux amd64/arm64 |
 | `make build` | Recreate `_site/main/` |
@@ -124,9 +125,19 @@ To reset an instance, run `make down`, verify the path, and manually delete `.lo
 
 ## CI and publishing
 
-Pull requests and commits to `main` run the same `make check test build` commands used locally, validate the Compose configuration, and run `make test-ui`. The deployment workflow runs the configuration, unit, and build checks before publishing `_site/` to GitHub Pages. Changes to plugins, build scripts, tests, dependencies, or the deployment workflow trigger deployment. Documentation-only changes run validation without deployment.
+Pull requests and pushes to `main` run **Check plugins**: metadata/syntax validation, unit and packaging tests, package builds, Compose validation and `git diff --check`. They do not run the complete browser suite or the disposable real-Stash integration suite. Browser-related changes also run `make test-ui-smoke`, which selects four `@smoke` tests covering JAV card interaction, scene details, translation display and the native settings manager. Plugin documentation-only changes skip browser tests. Manual Check runs include the smoke suite. New pushes cancel obsolete Check runs for the same branch or pull request.
 
-Browser tests require Stash v0.32.0 and use synthetic scene responses with placeholder covers. They do not edit existing scene metadata. An uninitialized development instance is initialized with the standard local paths for CI, and the plugin registry is reloaded before testing. Screenshots, traces, and reports are written under `.local/`; CI uploads the browser results as an artifact. On Linux, `make test-ui` uses a pinned Playwright Docker image and host networking. To run against a started installation test instance, pass `STASH_TEST_URL=http://127.0.0.1:9996` to `npm run test:ui` in the same browser environment.
+Before releasing, open **Actions → Validate release and deploy → Run workflow**:
+
+1. Select the branch or tag to validate. Leave **publish** unchecked for a validation-only run.
+2. The workflow runs basic checks/builds, the disposable real-Stash integration suite, and the complete browser regression suite.
+3. To publish, select `main` and check **publish**. The workflow validates that exact checkout again and uploads the generated `_site/` only after all checks pass. The dependent deployment job publishes that same artifact to GitHub Pages.
+
+Publishing from another branch is rejected. Pushes no longer deploy automatically. Release runs are serialized; a normal Check run cannot cancel a release run. A failed or canceled validation cannot publish a package. Full validation remains available locally through `make check test build test-integration test-ui`; run focused tests during development and full validation before a release.
+
+CI uses a fixed Ubuntu runner version and dependency caches, with the same Go build-cache path used by the Makefile and backend builder. Browser tests keep one worker and no retries. With `CI` set, the suite stops after three failures or ten minutes; smoke steps have an additional five-minute cap. Local browser runs retain unrestricted suite length. These limits bound repeated failures rather than hiding them.
+
+Browser tests require Stash v0.32.0 and use synthetic scene responses with placeholder covers. They do not edit existing scene metadata or send actual library content to a provider. An uninitialized development instance is initialized with the standard local paths, and required enabled plugins are checked after registry reload. Synthetic configuration responses mark native Release Notes as read so first-run dialogs do not intercept plugin interactions; the persisted host setting is left unchanged. Screenshots, traces, and reports are written under `.local/`; failed CI runs upload available browser results for seven days. On Linux, the browser targets use a pinned Playwright Docker image and host networking. To run against a started installation test instance, pass `STASH_TEST_URL=http://127.0.0.1:9996` to `npm run test:ui` in the same browser environment; add `-- --grep @smoke` for the smoke subset.
 
 The original `./build_site.sh` entry point is retained. Its default output is `_site/main/`, and it also accepts an explicit output directory under `_site`. It uses `.venv/bin/python` by default. CI or other environments can set `PYTHON`, but must install `requirements-dev.txt` first.
 

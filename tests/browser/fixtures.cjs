@@ -43,6 +43,9 @@ async function mockLibrary(page, options = {}) {
       if (options.reversePlugins) result.data.plugins.reverse();
     }
     if (result.data?.configuration?.interface) {
+      // A fresh CI instance has unread native release notes. Suppress only this
+      // unrelated startup dialog in synthetic responses, without changing host settings.
+      result.data.configuration.ui = { ...result.data.configuration.ui, lastNoteSeen: '9999-12-31' };
       result.data.configuration.interface.language = 'en-GB';
       result.data.configuration.interface.wallShowTitle = false;
       result.data.configuration.interface.wallPlayback = 'image';

@@ -6,7 +6,7 @@ export LOCAL_UID := $(shell id -u)
 export LOCAL_GID := $(shell id -g)
 PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.61.1-noble
 
-.PHONY: help setup prepare dev accept logs down check test test-ui test-integration build build-backend serve
+.PHONY: help setup prepare dev accept logs down check test test-ui test-ui-smoke test-integration build build-backend serve
 help:
 	@echo 'setup   Install local tooling'
 	@echo 'dev     Start source-mounted Stash at http://127.0.0.1:9998'
@@ -16,7 +16,8 @@ help:
 	@echo 'check   Validate plugin metadata, paths and syntax'
 	@echo 'test    Test packaging and validation'
 	@echo 'test-integration Check the native Raw Plugin queue with isolated synthetic services'
-	@echo 'test-ui Run browser regressions against the development instance'
+	@echo 'test-ui Run complete browser regressions against the development instance'
+	@echo 'test-ui-smoke Run a small browser smoke suite against the development instance'
 	@echo 'build-backend Cross-compile the Metadata Translator backend for Linux amd64 and arm64'
 	@echo 'build   Build _site/main/index.yml and plugin ZIPs'
 	@echo 'serve   Build and serve http://127.0.0.1:9997/main/index.yml'
@@ -62,8 +63,8 @@ test: build-backend
 	$(VENV_PYTHON) -m unittest discover -s tests -v
 	npm run test:unit
 
-test-ui: dev
-	@address="$$($(COMPOSE) port stash-dev 9999)" && docker run --rm --network host --ipc host --user $(LOCAL_UID):$(LOCAL_GID) -e STASH_TEST_URL="http://$$address" -v "$(CURDIR):/work" -w /work $(PLAYWRIGHT_IMAGE) npm run test:ui
+test-ui test-ui-smoke: dev
+	@address="$$($(COMPOSE) port stash-dev 9999)" && docker run --rm --network host --ipc host --user $(LOCAL_UID):$(LOCAL_GID) -e CI -e STASH_TEST_URL="http://$$address" -v "$(CURDIR):/work" -w /work $(PLAYWRIGHT_IMAGE) npm run test:ui -- $(if $(filter test-ui-smoke,$@),--grep @smoke,)
 
 test-integration: build-backend
 	$(VENV_PYTHON) tests/metadata_translator_acceptance.py

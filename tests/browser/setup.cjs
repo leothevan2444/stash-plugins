@@ -22,4 +22,10 @@ module.exports = async function setup(config) {
     throw new Error(`Stash is not ready: ${systemStatus.status}`);
   }
   await gql('mutation { reloadPlugins }');
+  const { plugins } = await gql('{ plugins { id enabled } }');
+  for (const id of ['jav-enhancer', 'metadata-translator']) {
+    if (!plugins.some(plugin => plugin.id === id && plugin.enabled)) {
+      throw new Error(`Required test plugin is unavailable or disabled: ${id}`);
+    }
+  }
 };
