@@ -1,7 +1,13 @@
 const { test, expect } = require('@playwright/test');
 const { mockLibrary, scenes } = require('./fixtures.cjs');
 const { hash } = require('../../plugins/metadata-translator/locale.js');
-const defaultConfig = { language: 'zh-CN', scene_label: 'id', fields: ['title', 'details'], auto_translate: true, base_url: '', model: '', timeout: 60, concurrency: 2, max_retries: 2, custom_prompt: '' };
+async function discardParameterChanges(page) {
+  const confirmation = page.getByRole('dialog', { name:'Discard unsaved changes?', exact:true });
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole('button', { name:'Discard changes', exact:true }).click();
+  await expect(confirmation).toHaveCount(0);
+}
+const defaultConfig = { language: 'zh-CN', scene_label: 'id', fields: ['title', 'details'], auto_translate: true, base_url: '', model: '', timeout: 60, concurrency: 2, max_retries: 2, custom_prompt: '', request_parameters: '' };
 async function translator(page, options = {}) {
   await page.addInitScript(() => localStorage.removeItem('metadata-translator.show'));
   await mockLibrary(page, { reversePlugins: options.reverse, withoutJAV: options.withoutJAV, withTranslator: true });
@@ -1203,4 +1209,374 @@ test('a successful deletion is not reported as failed when the following list re
   await expect(page.locator('.toast-container:not(.hidden)')).toContainText('Cached translation deleted.');
   await expect(manager.locator('.mt-translation')).toHaveCount(0);
   await expect(manager.getByRole('alert')).toContainText('Cannot refresh the translation list.');
+});
+
+test('parameter tree edits nested objects and arrays with a fixed root and lossless saves', async ({ page }) => {
+  const original = '{"thinking":{"type":"disabled"},"seed":9007199254740993}';
+  const { state, calls } = await translator(page, { config: { request_parameters: original } });
+  await page.goto('/settings?tab=plugins#metadata-translator'); const manager = page.locator('.mt-page');
+  await manager.getByRole('tab', { name: 'Settings', exact: true }).click();
+  const setting = manager.locator('#mt-setting-request_parameters'); await setting.getByRole('button', { name: 'Edit', exact: true }).click();
+  const dialog = page.getByRole('dialog'), group = name => dialog.getByRole('row', { name, exact: true });
+  const root = group('Root object'); await expect(root.getByLabel('Key', { exact: true })).toHaveText('Object');
+  await expect(root.getByLabel('Key', { exact: true })).toHaveAttribute('aria-readonly', 'true');
+  await expect(root.getByLabel('Type', { exact: true })).toBeDisabled(); await expect(root.getByLabel('Value', { exact: true })).toHaveText('2 items');
+  await expect(root.getByRole('button', { name: /Remove/ })).toHaveCount(0);
+  await expect(group('Parameter 1.1').getByLabel('Key', { exact: true })).toHaveText('type');
+  await group('Parameter 1.1').getByLabel('Value', { exact: true }).fill('enabled');
+  await group('Parameter 1').getByRole('button', { name: 'Collapse parameter 1', exact: true }).click();
+  await expect(group('Parameter 1.1')).toHaveCount(0);
+  await group('Parameter 1').getByRole('button', { name: 'Add item to parameter 1', exact: true }).click();
+  const nested = group('Parameter 1.2'); await expect(nested.getByLabel('Key', { exact: true })).toBeFocused();
+  await nested.getByLabel('Key', { exact: true }).fill('samples'); await nested.getByLabel('Type', { exact: true }).selectOption('array');
+  await nested.getByRole('button', { name: 'Add item to parameter 1.2', exact: true }).click();
+  const item = group('Parameter 1.2.1'); await expect(item.getByLabel('Key', { exact: true })).toHaveText('Item[0]');
+  await expect(item.getByLabel('Key', { exact: true })).toHaveAttribute('aria-readonly', 'true'); await expect(item.getByLabel('Value', { exact: true })).toBeFocused();
+  await item.getByLabel('Type', { exact: true }).selectOption('object');
+  await item.getByRole('button', { name: 'Add item to parameter 1.2.1', exact: true }).click();
+  const number = group('Parameter 1.2.1.1'); await number.getByLabel('Key', { exact: true }).fill('budget');
+  await number.getByLabel('Type', { exact: true }).selectOption('number'); await number.getByLabel('Value', { exact: true }).fill('9007199254740993');
+  await nested.getByRole('button', { name: 'Add item to parameter 1.2', exact: true }).click();
+  await group('Parameter 1.2.2').getByLabel('Value', { exact: true }).fill('second');
+  await nested.getByRole('button', { name: 'Add item to parameter 1.2', exact: true }).click();
+  await group('Parameter 1.2.3').getByLabel('Type', { exact: true }).selectOption('boolean');
+  await group('Parameter 1.2.3').getByLabel('Value', { exact: true }).selectOption('true');
+  await group('Parameter 1.2.2').getByRole('button', { name: 'Remove parameter 1.2.2', exact: true }).click();
+  await expect(group('Parameter 1.2.2').getByLabel('Key', { exact: true })).toHaveText('Item[1]');
+  await expect(group('Parameter 1.2.2').getByLabel('Value', { exact: true })).toHaveValue('true');
+  await expect(nested.getByLabel('Value', { exact: true })).toHaveText('2 items');
+  await root.getByRole('button', { name: 'Collapse root object', exact: true }).click();
+  await expect(group('Parameter 1')).toHaveCount(0);
+  expect(calls.filter(call => call.operation === 'settings.update')).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click(); await expect(dialog).toHaveCount(0);
+  expect(state.config.request_parameters).toBe('{"thinking":{"type":"enabled","samples":[{"budget":9007199254740993},true]},"seed":9007199254740993}');
+  await setting.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(group('Parameter 1.2.1.1').getByLabel('Value', { exact: true })).toHaveText('9007199254740993');
+  await group('Parameter 1').getByRole('button', { name: 'Remove parameter 1', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click(); await discardParameterChanges(page); await expect(setting.getByRole('button', { name: 'Edit', exact: true })).toBeFocused();
+  expect(state.config.request_parameters).toContain('samples');
+});
+
+test('parameter tree validates nested keys and primitive types and can clear all root items', async ({ page }) => {
+  const { state, calls } = await translator(page, { config: { request_parameters: '{"custom":{"value":1},"seed":2}' } });
+  await page.goto('/settings?tab=plugins#metadata-translator'); const manager = page.locator('.mt-page');
+  await manager.getByRole('tab', { name: 'Settings', exact: true }).click(); const setting = manager.locator('#mt-setting-request_parameters');
+  await setting.getByRole('button', { name: 'Edit', exact: true }).click();
+  const dialog = page.getByRole('dialog'), group = name => dialog.getByRole('row', { name, exact: true });
+  await group('Parameter 1').getByRole('button', { name: 'Add item to parameter 1', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click(); await expect(page.locator('.toast-container:not(.hidden)')).toContainText('Enter a key');
+  await group('Parameter 1.2').getByLabel('Key', { exact: true }).fill('value');
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click(); await expect(page.locator('.toast-container:not(.hidden)')).toContainText('unique');
+  await group('Parameter 1.2').getByLabel('Key', { exact: true }).fill('other'); await group('Parameter 1.2').getByLabel('Type', { exact: true }).selectOption('null');
+  await expect(group('Parameter 1.2').getByLabel('Value', { exact: true })).toHaveAttribute('aria-readonly', 'true');
+  await group('Parameter 1.1').getByLabel('Value', { exact: true }).fill('"wrong"');
+  await group('Parameter 1').getByRole('button', { name: 'Collapse parameter 1', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click(); await expect(page.locator('.toast-container:not(.hidden)')).toContainText('selected type');
+  await expect(group('Parameter 1.1')).toBeVisible(); await group('Parameter 1.1').getByLabel('Value', { exact: true }).fill('1');
+  await group('Parameter 2').getByLabel('Key', { exact: true }).fill('model');
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click(); await expect(page.locator('.toast-container:not(.hidden)')).toContainText('cannot include "model"');
+  expect(calls.filter(call => call.operation === 'settings.update')).toHaveLength(0);
+  await group('Parameter 1').getByRole('button', { name: 'Remove parameter 1', exact: true }).click();
+  await group('Parameter 1').getByRole('button', { name: 'Remove parameter 1', exact: true }).click();
+  await expect(group('Root object').getByLabel('Value', { exact: true })).toHaveText('0 items');
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click(); await expect(dialog).toHaveCount(0);
+  expect(state.config.request_parameters).toBe('{}'); await expect(setting.locator('.value')).toHaveText('Not configured');
+});
+
+test('parameter tree preserves mobile drafts during configuration synchronization and cancel', async ({ page }) => {
+  const prompt = 'Long synthetic instruction. '.repeat(500);
+  const { state, calls } = await translator(page, { config: { custom_prompt: prompt, request_parameters: '{"custom":[{"nested":{"text":"hello"}}]}' } });
+  await page.setViewportSize({ width:390, height:844 }); await page.goto('/settings?tab=plugins#metadata-translator');
+  const manager = page.locator('.mt-page'); await manager.getByRole('tab', { name: 'Settings', exact: true }).click();
+  const setting = manager.locator('#mt-setting-request_parameters'); await setting.getByRole('button', { name: 'Edit', exact: true }).click();
+  const dialog = page.getByRole('dialog'), leaf = dialog.getByRole('row', { name: 'Parameter 1.1.1.1', exact: true });
+  await leaf.getByLabel('Value', { exact: true }).fill('draft');
+  const reads = calls.filter(call => call.operation === 'settings.get').length;
+  state.config = { ...state.config, request_parameters: '{"custom":true,"other":null}' };
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(leaf.getByLabel('Value', { exact: true })).toHaveText('draft');
+  expect(calls.filter(call => call.operation === 'settings.get')).toHaveLength(reads);
+  expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await discardParameterChanges(page);
+  await expect(setting.locator('.value')).toHaveText('Configured: 2 top-level parameters, 2 items total');
+  await setting.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(dialog.getByRole('row', { name:'Parameter 1', exact:true }).getByLabel('Type', { exact:true })).toHaveValue('boolean');
+  await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+  await manager.locator('#mt-setting-custom_prompt').getByRole('button', { name:'Edit', exact:true }).click();
+  await expect(dialog.getByRole('textbox', { name:'Additional translation requirements', exact:true })).toHaveValue(prompt);
+  await dialog.getByRole('button', { name:'Cancel', exact:true }).click();
+  expect(calls.filter(call => call.operation === 'settings.update')).toHaveLength(0);
+});
+
+test('parameter table has one header, inline cells, type icons and a synchronized read-only JSON pane', async ({ page }) => {
+  await translator(page, { config: { request_parameters: '{"thinking":{"type":"disabled"},"seed":9007199254740993,"array":[],"flag":true,"empty":null}' } });
+  await page.goto('/settings?tab=plugins#metadata-translator'); await page.locator('.mt-page').getByRole('tab', { name:'Settings', exact:true }).click();
+  await page.locator('#mt-setting-request_parameters').getByRole('button', { name:'Edit', exact:true }).click();
+  const dialog = page.getByRole('dialog'), table = dialog.getByRole('table', { name:'Request parameter tree', exact:true });
+  await expect(table.locator('thead')).toHaveCount(1);
+  for (const name of ['Key','Type','Value']) await expect(table.getByRole('columnheader', { name, exact:true })).toHaveCount(1);
+  await expect(table.locator('.form-group, textarea, input')).toHaveCount(0);
+  const preview = dialog.getByLabel('Formatted JSON (read only)', { exact:true });
+  const initial = await preview.textContent(); expect(initial).toContain('\n  "thinking": {\n    "type": "disabled"\n  }'); expect(initial).toContain('9007199254740993');
+  await expect(preview).not.toHaveAttribute('contenteditable', 'true');
+  const previewBox = await preview.boundingBox(), tableBox = await table.boundingBox(); expect(previewBox.x + previewBox.width).toBeLessThanOrEqual(tableBox.x);
+  for (const type of ['object','array','string','number','boolean','null']) await expect(table.locator(`.mt-parameter-type-icon[data-type="${type}"] svg`).first()).toBeVisible();
+  const value = table.getByRole('row', { name:'Parameter 1.1', exact:true }).getByRole('textbox', { name:'Value', exact:true });
+  await value.fill('enabled'); await expect(preview).toContainText('"type": "enabled"');
+  await value.press('End'); await value.press('!'); await value.press('Enter');
+  await expect(value).toHaveText('enabled!'); await expect(value).not.toBeFocused();
+  expect(await value.evaluate(node => getComputedStyle(node).whiteSpace)).toBe('nowrap');
+  const number = table.getByRole('row', { name:'Parameter 2', exact:true }).getByRole('textbox', { name:'Value', exact:true });
+  await number.fill('bad'); await expect(preview.locator('.mt-json-error[data-error-kind="syntax"]')).toHaveText('bad'); await expect(dialog.getByRole('status')).toHaveCount(0);
+  await expect(preview).toContainText('\"seed\": bad'); await expect(preview).not.toContainText('9007199254740993');
+  await number.fill('9007199254740995'); await expect(preview).toContainText('9007199254740995'); await expect(dialog.getByRole('status')).toHaveCount(0);
+  await table.getByRole('row', { name:'Root object', exact:true }).getByRole('button', { name:'Collapse root object', exact:true }).click();
+  await expect(preview).toContainText('"type": "enabled!"');
+  await table.getByRole('row', { name:'Root object', exact:true }).getByRole('button', { name:'Expand root object', exact:true }).click();
+  await page.screenshot({ path: '.local/screenshots/translator-parameter-table.png' });
+  await dialog.getByRole('button', { name:'Cancel', exact:true }).click(); await discardParameterChanges(page);
+});
+
+
+test('draft preview strictly mirrors every intermediate key, value, type and structure edit', async ({ page }) => {
+  const { calls } = await translator(page, { config: { request_parameters: '{"alpha":{"child":"old"},"seed":2}' } });
+  await page.goto('/settings?tab=plugins#metadata-translator'); await page.locator('.mt-page').getByRole('tab', { name:'Settings', exact:true }).click();
+  await page.locator('#mt-setting-request_parameters').getByRole('button', { name:'Edit', exact:true }).click();
+  const dialog = page.getByRole('dialog'), row = name => dialog.getByRole('row', { name, exact:true });
+  const preview = dialog.getByLabel('Formatted JSON (read only)', { exact:true });
+  const key = row('Parameter 1').getByRole('textbox', { name:'Key', exact:true });
+  await key.focus(); await key.press('End');
+  for (const remaining of ['alph','alp','al','a','']) {
+    await key.press('Backspace'); await expect(key).toHaveText(remaining);
+    await expect(preview).toContainText(JSON.stringify(remaining) + ': {');
+    if (remaining !== 'alpha') await expect(preview).not.toContainText('"alpha"');
+  }
+  await row('Root object').getByRole('button', { name:'Add item to root object', exact:true }).click();
+  await expect(preview).toContainText('"": ""');
+  const added = row('Parameter 3'); await added.getByLabel('Type', { exact:true }).selectOption('object');
+  await expect(preview).toContainText('"": {}');
+  await added.getByRole('button', { name:'Add item to parameter 3', exact:true }).click();
+  await expect(preview).toContainText('"": {\n    "": ""\n  }');
+  await row('Parameter 3.1').getByLabel('Key', { exact:true }).fill('child');
+  await row('Parameter 3.1').getByLabel('Value', { exact:true }).fill('new');
+  await expect(preview).toContainText('"child": "new"');
+  await key.fill('same'); await added.getByLabel('Key', { exact:true }).fill('same');
+  expect((await preview.textContent()).match(/"same":/g)).toHaveLength(2);
+  await row('Parameter 2').getByLabel('Key', { exact:true }).fill('model');
+  await expect(preview).toContainText('"model": 2');
+  const value = row('Parameter 2').getByLabel('Value', { exact:true });
+  for (const next of ['', '-', 'bad', '9007199254740993']) {
+    await value.fill(next); await expect(preview).toContainText('"model": ' + next + ',');
+  }
+  await row('Parameter 2').getByLabel('Type', { exact:true }).selectOption('string');
+  await expect(preview).toContainText('"model": "9007199254740993"');
+  await row('Parameter 2').getByLabel('Value', { exact:true }).fill(''); await expect(preview).toContainText('"model": ""');
+  await row('Parameter 2').getByLabel('Type', { exact:true }).selectOption('boolean');
+  await row('Parameter 2').getByLabel('Value', { exact:true }).selectOption('true'); await expect(preview).toContainText('"model": true');
+  await row('Parameter 2').getByLabel('Type', { exact:true }).selectOption('null'); await expect(preview).toContainText('"model": null');
+  await added.getByLabel('Type', { exact:true }).selectOption('array'); await expect(preview).toContainText('"same": [\n    "new"\n  ]');
+  await added.getByRole('button', { name:'Remove parameter 3', exact:true }).click(); await expect(preview).not.toContainText('"new"');
+  await dialog.getByRole('button', { name:'Confirm', exact:true }).click(); await expect(page.locator('.toast-container:not(.hidden)')).toContainText('cannot include');
+  expect(calls.filter(call => call.operation === 'settings.update')).toHaveLength(0);
+  await dialog.getByRole('button', { name:'Cancel', exact:true }).click(); await discardParameterChanges(page);
+});
+
+for (const scheme of ['light', 'dark']) test(`parameter editor surfaces remain readable in ${scheme} native controls`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme: scheme });
+  await translator(page, { config: { request_parameters: '{"samples":[true,null,"text"]}' } });
+  await page.goto('/settings?tab=plugins#metadata-translator'); await page.locator('.mt-page').getByRole('tab', { name:'Settings', exact:true }).click();
+  await page.locator('#mt-setting-request_parameters').getByRole('button', { name:'Edit', exact:true }).click();
+  const dialog = page.getByRole('dialog'), preview = dialog.getByLabel('Formatted JSON (read only)', { exact:true });
+  const text = await preview.textContent(), gutters = preview.locator('.mt-json-line-number');
+  await expect(gutters).toHaveCount(text.split('\n').length);
+  expect(await gutters.evaluateAll(nodes => nodes.map(node => Number(node.dataset.lineNumber)))).toEqual(text.split('\n').map((_, index) => index + 1));
+  const surfaces = await dialog.evaluate(node => {
+    const option = getComputedStyle(node.querySelector('option')), pane = getComputedStyle(node.querySelector('pre')), modal = getComputedStyle(node.querySelector('.modal-content'));
+    const cell = getComputedStyle(node.querySelector('td')), header = getComputedStyle(node.querySelector('th'));
+    return { optionFG:option.color, optionBG:option.backgroundColor, paneBG:pane.backgroundColor, modalBG:modal.backgroundColor, borders:[cell.borderLeftWidth,cell.borderRightWidth,cell.borderTopWidth,cell.borderBottomWidth,header.borderRightWidth], icon:node.querySelector('.mt-parameter-type-icon[data-type="array"] svg').dataset.icon };
+  });
+  expect(surfaces.optionFG).not.toBe(surfaces.optionBG);
+  expect(surfaces.optionBG).not.toBe('rgba(0, 0, 0, 0)');
+  expect(surfaces.paneBG).not.toBe(surfaces.modalBG); expect(surfaces.paneBG).not.toBe('rgba(0, 0, 0, 0)');
+  expect(surfaces.borders, JSON.stringify(surfaces)).toEqual(['1px','1px','1px','1px','1px']); expect(surfaces.icon).toBe('cubes');
+  await page.screenshot({ path: `.local/screenshots/translator-parameter-surfaces-${scheme}.png` });
+  await dialog.getByRole('button', { name:'Cancel', exact:true }).click();
+});
+
+test('JSON diagnostics underline every invalid token live and confirmation uses the native error toast', async ({ page }) => {
+  const { calls } = await translator(page, { config:{ request_parameters:'{"custom":{"a":1,"b":2},"count":2}' } });
+  await page.goto('/settings?tab=plugins#metadata-translator'); await page.locator('.mt-page').getByRole('tab', { name:'Settings', exact:true }).click();
+  await page.locator('#mt-setting-request_parameters').getByRole('button', { name:'Edit', exact:true }).click();
+  const dialog = page.getByRole('dialog'), row = name => dialog.getByRole('row', { name, exact:true }), preview = dialog.getByLabel('Formatted JSON (read only)', { exact:true });
+  await row('Parameter 1').getByLabel('Key', { exact:true }).fill('');
+  await expect(preview.locator('.mt-json-error')).toHaveCount(1); await expect(preview.locator('.mt-json-error')).toHaveText('""');
+  await row('Parameter 1.2').getByLabel('Key', { exact:true }).fill('a');
+  await row('Parameter 2').getByLabel('Value', { exact:true }).fill('-');
+  await expect(preview.locator('.mt-json-error')).toHaveCount(4);
+  await expect(preview.locator('[data-error-kind="syntax"]')).toHaveText('-');
+  expect(await preview.locator('.mt-json-error').first().evaluate(node => getComputedStyle(node).textDecorationStyle)).toBe('wavy');
+  await row('Parameter 2').getByLabel('Value', { exact:true }).fill('');
+  await expect(preview.locator('.mt-json-error-empty')).toHaveCount(1);
+  await expect(preview).toContainText('"count": ');
+  await row('Parameter 1').getByRole('button', { name:'Collapse parameter 1', exact:true }).click();
+  await dialog.getByRole('button', { name:'Confirm', exact:true }).click();
+  const toast = page.locator('.toast-container:not(.hidden)'); await expect(toast).toContainText('Enter a key');
+  await expect(dialog.getByRole('alert')).toHaveCount(0); await expect(dialog).toBeVisible();
+  expect(calls.filter(call => call.operation === 'settings.update')).toHaveLength(0);
+  const visibleToast = toast.locator('.toast'); await expect(visibleToast).toBeVisible();
+  expect(await visibleToast.evaluate(node => { const box = node.getBoundingClientRect(); return !!document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('.toast'); })).toBe(true);
+  await page.screenshot({path:'.local/screenshots/translator-diagnostic-toast.png'});
+  await row('Parameter 1').getByLabel('Key', { exact:true }).fill('custom');
+  await row('Parameter 1.2').getByLabel('Key', { exact:true }).fill('b');
+  await row('Parameter 2').getByLabel('Value', { exact:true }).fill('9007199254740993');
+  await expect(preview.locator('.mt-json-error')).toHaveCount(0); await expect(preview).toContainText('9007199254740993');
+  await dialog.getByRole('button', { name:'Confirm', exact:true }).click(); await expect(dialog).toHaveCount(0);
+});
+
+test('parameter save failures use the native toast and retain the modal draft for retry', async ({ page }) => {
+  const options = { rejectSettings:true, config:{ request_parameters:'{"reasoning_effort":"medium"}' } };
+  const { state } = await translator(page, options);
+  await page.goto('/settings?tab=plugins#metadata-translator'); const manager = page.locator('.mt-page'); await manager.getByRole('tab', { name:'Settings', exact:true }).click();
+  await manager.locator('#mt-setting-request_parameters').getByRole('button', { name:'Edit', exact:true }).click();
+  const dialog = page.getByRole('dialog'), value = dialog.getByRole('row', { name:'Parameter 1', exact:true }).getByLabel('Value', { exact:true });
+  await value.fill('high'); await dialog.getByRole('button', { name:'Confirm', exact:true }).click();
+  await expect(page.locator('.toast-container:not(.hidden)')).toContainText('Unable to save settings.');
+  await expect(dialog).toBeVisible(); await expect(value).toHaveText('high'); await expect(manager.locator('.mt-message')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name:'Confirm', exact:true })).toBeEnabled();
+  options.rejectSettings = false; await dialog.getByRole('button', { name:'Confirm', exact:true }).click(); await expect(dialog).toHaveCount(0);
+  expect(state.config.request_parameters).toBe('{"reasoning_effort":"high"}');
+});
+
+test('pending parameter saves prevent duplicate confirmation, editing and dismissal', async ({ page }) => {
+  const { state, calls } = await translator(page, { deferSettings:true, config:{ request_parameters:'{"temperature":0.5}' } });
+  await page.goto('/settings?tab=plugins#metadata-translator'); await page.locator('.mt-page').getByRole('tab', { name:'Settings', exact:true }).click();
+  await page.locator('#mt-setting-request_parameters').getByRole('button', { name:'Edit', exact:true }).click();
+  const dialog = page.getByRole('dialog'); await dialog.getByRole('button', { name:'Confirm', exact:true }).click();
+  await expect.poll(() => !!state.releaseSettings).toBe(true);
+  try {
+    for (const name of ['Confirm','Cancel']) await expect(dialog.getByRole('button', { name, exact:true })).toBeDisabled();
+    await expect(dialog.getByRole('row', { name:'Parameter 1', exact:true }).getByLabel('Value', { exact:true })).toHaveAttribute('aria-readonly','true');
+    await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
+    expect(calls.filter(call => call.operation === 'settings.update')).toHaveLength(1);
+  } finally { state.releaseSettings(); }
+  await expect(dialog).toHaveCount(0);
+});
+
+for (const viewport of [{width:1440,height:1000}, {width:390,height:844}, {width:1440,height:400}]) test(`parameter modal overflow limits at ${viewport.width}x${viewport.height}px`, async ({ page }) => {
+  const parameters = JSON.stringify(Object.fromEntries(Array.from({length:100}, (_, index) => [`parameter_${index}`, 'value'])));
+  const { state } = await translator(page, { config:{ request_parameters:parameters } }); await page.setViewportSize(viewport);
+  await page.goto('/settings?tab=plugins#metadata-translator'); await page.locator('.mt-page').getByRole('tab', { name:'Settings', exact:true }).click();
+  await page.locator('#mt-setting-request_parameters').getByRole('button', { name:'Edit', exact:true }).click();
+  const dialog = page.getByRole('dialog');
+  const size = await dialog.evaluate(node => {
+    const pre = node.querySelector('pre'), table = node.querySelector('.mt-parameter-table-scroll'), content = node.querySelector('.modal-content'), body = node.querySelector('.modal-body');
+    return { rootFont:parseFloat(getComputedStyle(document.documentElement).fontSize), bodyMax:getComputedStyle(body).maxHeight, bodyOverflow:getComputedStyle(body).overflowY, bodyScroll:body.scrollHeight > body.clientHeight, contentMax:getComputedStyle(content).maxHeight, contentHeight:content.getBoundingClientRect().height, outerOverflow:getComputedStyle(node).overflowY, preMax:getComputedStyle(pre).maxHeight, tableMax:getComputedStyle(table).maxHeight, preScroll:pre.scrollHeight > pre.clientHeight, tableScroll:table.scrollHeight > table.clientHeight };
+  });
+  console.log(`Parameter modal ${viewport.width}px: ${JSON.stringify(size)}`);
+  const limit = viewport.height - (viewport.width < 768 ? 1 : 2) * size.rootFont;
+  expect(parseFloat(size.contentMax)).toBeCloseTo(limit, 0); expect(size.contentHeight).toBeLessThanOrEqual(limit + 1);
+  expect(size.bodyMax).toBe('none'); expect(size.bodyOverflow).toBe('auto');
+  if (viewport.height === 400) { expect(size.contentHeight).toBeCloseTo(limit, 0); expect(size.bodyScroll).toBe(true); }
+  for (const part of ['.modal-header','.modal-footer']) {
+    const box = await dialog.locator(part).boundingBox(); expect(box.y).toBeGreaterThanOrEqual(0); expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+  }
+  expect(size.preScroll).toBe(true); expect(size.tableScroll).toBe(true);
+  expect(parseFloat(size.tableMax)).toBeCloseTo(viewport.height * .7, 0);
+  expect(parseFloat(size.preMax)).toBeCloseTo(viewport.width < 768 ? 12 * size.rootFont : viewport.height * .65, 0);
+  await dialog.getByRole('button', { name:'Cancel', exact:true }).click();
+  state.config = { ...state.config, request_parameters:'{}' }; await page.reload();
+  await page.locator('.mt-page').getByRole('tab', { name:'Settings', exact:true }).click();
+  await page.locator('#mt-setting-request_parameters').getByRole('button', { name:'Edit', exact:true }).click();
+  const compact = await dialog.locator('.modal-content').boundingBox();
+  expect(compact.height).toBeLessThan(size.contentHeight - 50);
+  await dialog.getByRole('button', { name:'Cancel', exact:true }).click();
+});
+
+test('parameter action buttons keep fixed add and delete slots for all node types', async ({ page }) => {
+  await translator(page, { config:{ request_parameters:'{"object":{"leaf":"text"},"array":[]}' } });
+  await page.goto('/settings?tab=plugins#metadata-translator'); await page.locator('.mt-page').getByRole('tab', { name:'Settings', exact:true }).click();
+  await page.locator('#mt-setting-request_parameters').getByRole('button', { name:'Edit', exact:true }).click();
+  const dialog = page.getByRole('dialog'), root = dialog.getByRole('row', { name:'Root object', exact:true }), object = dialog.getByRole('row', { name:'Parameter 1', exact:true }), leaf = dialog.getByRole('row', { name:'Parameter 1.1', exact:true }), array = dialog.getByRole('row', { name:'Parameter 2', exact:true });
+  const rootAdd = await root.locator('.mt-parameter-add').boundingBox(), objectAdd = await object.locator('.mt-parameter-add').boundingBox(), arrayAdd = await array.locator('.mt-parameter-add').boundingBox();
+  const objectRemove = await object.locator('.mt-parameter-remove').boundingBox(), leafRemove = await leaf.locator('.mt-parameter-remove').boundingBox();
+  expect(Math.abs(rootAdd.x - objectAdd.x)).toBeLessThan(1); expect(Math.abs(rootAdd.x - arrayAdd.x)).toBeLessThan(1);
+  expect(objectRemove.x + objectRemove.width).toBeLessThan(rootAdd.x);
+  expect(await object.locator('.mt-parameter-actions').evaluate(node => Math.abs(node.querySelector('.mt-parameter-add').getBoundingClientRect().y - node.querySelector('.mt-parameter-remove').getBoundingClientRect().y))).toBeLessThan(1); expect(Math.abs(objectRemove.x - leafRemove.x)).toBeLessThan(1);
+  await expect(root.locator('.mt-parameter-remove')).toHaveCount(0); await expect(leaf.locator('.mt-parameter-add')).toHaveCount(0);
+  await dialog.getByRole('button', { name:'Cancel', exact:true }).click(); await expect(dialog).toHaveCount(0);
+});
+
+test('canceling edited parameter drafts requires discard confirmation and can continue editing', async ({ page }) => {
+  const original = '{"thinking":{"type":"disabled"}}';
+  const { calls, state } = await translator(page, { config:{ request_parameters:original } });
+  await page.goto('/settings?tab=plugins#metadata-translator'); await page.locator('.mt-page').getByRole('tab', { name:'Settings', exact:true }).click();
+  const trigger = page.locator('#mt-setting-request_parameters').getByRole('button', { name:'Edit', exact:true }); await trigger.click();
+  const editor = page.getByRole('dialog', { name:'Additional request parameters', exact:true });
+  const field = editor.getByRole('row', { name:'Parameter 1.1', exact:true }).getByLabel('Value', { exact:true });
+  await field.fill('enabled'); await editor.getByRole('button', { name:'Cancel', exact:true }).click();
+  const confirmation = page.getByRole('dialog', { name:'Discard unsaved changes?', exact:true });
+  await expect(confirmation).toBeVisible(); await expect(confirmation.getByRole('button', { name:'Continue editing', exact:true })).toBeFocused();
+  expect(calls.filter(call => call.operation === 'settings.update')).toHaveLength(0);
+  await confirmation.getByRole('button', { name:'Continue editing', exact:true }).click(); await expect(confirmation).toHaveCount(0);
+  await expect(editor).toBeVisible(); await expect(field).toHaveText('enabled'); await expect(editor.getByRole('button', { name:'Cancel', exact:true })).toBeFocused();
+  await editor.getByRole('button', { name:'Cancel', exact:true }).click(); await discardParameterChanges(page); await expect(editor).toHaveCount(0); await expect(trigger).toBeFocused();
+  expect(state.config.request_parameters).toBe(original);
+  await trigger.click(); await expect(field).toHaveText('disabled'); await editor.getByRole('button', { name:'Cancel', exact:true }).click(); await expect(editor).toHaveCount(0);
+});
+
+test('closing edited parameters through Escape or the header also protects unsaved changes', async ({ page }) => {
+  const { calls } = await translator(page, { config:{ request_parameters:'{"value":"original"}' } });
+  await page.goto('/settings?tab=plugins#metadata-translator'); await page.locator('.mt-page').getByRole('tab', { name:'Settings', exact:true }).click();
+  await page.locator('#mt-setting-request_parameters').getByRole('button', { name:'Edit', exact:true }).click();
+  const editor = page.getByRole('dialog', { name:'Additional request parameters', exact:true });
+  await editor.getByRole('row', { name:'Parameter 1', exact:true }).getByLabel('Value', { exact:true }).fill('changed');
+  await page.keyboard.press('Escape'); const confirmation = page.getByRole('dialog', { name:'Discard unsaved changes?', exact:true }); await expect(confirmation).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(confirmation).toHaveCount(0); await expect(editor).toBeVisible();
+  await editor.locator('.modal-header').getByRole('button', { name:'Close', exact:true }).click(); await expect(confirmation).toBeVisible();
+  await discardParameterChanges(page); await expect(editor).toHaveCount(0); expect(calls.filter(call => call.operation === 'settings.update')).toHaveLength(0);
+});
+
+test('parameter view changes and reverted data edits close without discard confirmation', async ({ page }) => {
+  await translator(page, { config:{ request_parameters:'{"object":{"value":"original"}}' } });
+  await page.goto('/settings?tab=plugins#metadata-translator'); await page.locator('.mt-page').getByRole('tab', { name:'Settings', exact:true }).click();
+  const trigger = page.locator('#mt-setting-request_parameters').getByRole('button', { name:'Edit', exact:true }); await trigger.click();
+  const editor = page.getByRole('dialog', { name:'Additional request parameters', exact:true });
+  const value = editor.getByRole('row', { name:'Parameter 1.1', exact:true }).getByLabel('Value', { exact:true });
+  await value.fill('changed'); await value.fill('original');
+  await editor.getByRole('row', { name:'Parameter 1', exact:true }).getByRole('button', { name:'Collapse parameter 1', exact:true }).click();
+  await editor.getByRole('row', { name:'Root object', exact:true }).getByRole('button', { name:'Add item to root object', exact:true }).click();
+  await editor.getByRole('row', { name:'Parameter 2', exact:true }).getByRole('button', { name:'Remove parameter 2', exact:true }).click();
+  await editor.getByRole('button', { name:'Cancel', exact:true }).click(); await expect(editor).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name:'Discard unsaved changes?', exact:true })).toHaveCount(0);
+});
+
+test('parameter summary counts nested rows and type choices follow container-first order', async ({ page }) => {
+  await translator(page, { config:{ request_parameters:'{"a":{"b":1},"c":[true,{"d":null},[]],"e":""}' } });
+  await page.goto('/settings?tab=plugins#metadata-translator'); await page.locator('.mt-page').getByRole('tab', {name:'Settings',exact:true}).click();
+  const setting = page.locator('#mt-setting-request_parameters');
+  await expect(setting.locator('.value')).toHaveText('Configured: 3 top-level parameters, 8 items total');
+  await setting.getByRole('button', {name:'Edit',exact:true}).click();
+  const dialog = page.getByRole('dialog', {name:'Additional request parameters',exact:true});
+  await expect(dialog.locator('tbody tr')).toHaveCount(9);
+  const options = await dialog.getByRole('row', {name:'Parameter 1',exact:true}).getByLabel('Type', {exact:true}).locator('option').evaluateAll(nodes => nodes.map(node => node.value));
+  expect(options).toEqual(['object','array','string','number','boolean','null']);
+  await dialog.getByRole('row', {name:'Parameter 2',exact:true}).getByRole('button', {name:'Add item to parameter 2',exact:true}).click();
+  await dialog.getByRole('row', {name:'Parameter 2.4',exact:true}).getByLabel('Value', {exact:true}).fill('new');
+  await dialog.getByRole('button', {name:'Confirm',exact:true}).click(); await expect(dialog).toHaveCount(0);
+  await expect(setting.locator('.value')).toHaveText('Configured: 3 top-level parameters, 9 items total');
+});
+
+for (const width of [1440,390]) test(`task list starts with the same unique ID as task details at ${width}px`, async ({ page }) => {
+  const id = '0123456789abcdef0123456789abcdef';
+  await translator(page, { jobs:[{id,state:'failed',target_locale:'zh-Hans',created:Date.now(),total:2,done:1,failed:1,pending:0}] });
+  await page.setViewportSize({width,height:900}); await page.goto('/settings?tab=plugins#metadata-translator');
+  const manager = page.locator('.mt-page'), table = manager.locator('table.mt-table');
+  await expect(table.getByRole('columnheader').first()).toHaveText('Task ID');
+  const row = table.locator('.mt-job'); await expect(row.getByRole('cell').first()).toHaveText(id);
+  await expect(row.locator('.mt-task-id')).toHaveAttribute('title',id);
+  expect(await manager.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await row.getByRole('button', {name:'Details',exact:true}).click();
+  const dialog = page.getByRole('dialog', {name:'Task details',exact:true}); await expect(dialog).toContainText(`Task: ${id}`);
+  await dialog.locator('.modal-footer').getByRole('button', {name:'Close',exact:true}).click(); await expect(dialog).toHaveCount(0);
 });

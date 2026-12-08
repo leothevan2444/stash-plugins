@@ -9,6 +9,7 @@
   const { Icon } = api.components;
   const icons = api.libraries.FontAwesomeSolid;
   const ModelSetting = context.helpers.createModelSetting(context);
+  const ParameterSetting = context.helpers.createParameterSetting(context);
   const useAutoSync = context.helpers.createAutoSync(React, context.events);
   const useRevision = () => React.useSyncExternalStore(store.subscribe, store.snapshot);
   function useText() { const intl = api.libraries.Intl.useIntl(); return (en, zh) => intl.locale.startsWith('zh') ? zh : en; }
@@ -194,9 +195,10 @@
         return { saved: true };
       } catch (error) { current.current = previous; setConfig(previous); throw error; }
     }
-    const update = (field, value) => action.run(() => commit({ [field]: value }));
+    const update = (field, value, onError) => action.run(() => commit({ [field]: value }), onError);
     function row(field, label, help, options = {}) {
       const id = `mt-setting-${field}`, value = config[field], numeric = typeof value === 'number';
+      const multiline = field === 'custom_prompt';
       if (typeof value === 'boolean') {
         return h(api.components.Setting, { key: field, id, heading: label, subHeading: help },
           h(Form.Switch, { id: `${id}-input`, role: 'switch', 'aria-label': label, checked: value, disabled: action.busy, onChange: e => update(field, e.target.checked) }));
@@ -204,12 +206,12 @@
       return h(api.components.ModalSetting, {
         key: field, id, heading: label, subHeading: help, value, disabled: action.busy,
         onChange: next => { focusField.current = field; return update(field, next); },
-        renderValue: text => field === 'custom_prompt' && text ? h('pre', null, text) : h('span', null, text || (numeric ? 0 : t('Not configured', '未配置'))),
+        renderValue: text => field === 'custom_prompt' && text ? h('span', { className: 'mt-prompt-preview' }, text) : h('span', null, text || (numeric ? 0 : t('Not configured', '未配置'))),
         validateChange: next => {
           if (numeric && (!Number.isInteger(next) || next < options.min || next > options.max)) throw new Error(t(`Enter an integer from ${options.min} to ${options.max}.`, `请输入 ${options.min}–${options.max} 之间的整数。`));
         },
         renderField: (draft, setDraft, error) => h(EditGuard, { onChange: setEditing }, h(React.Fragment, null,
-          h(Form.Control, { className: 'text-input', 'aria-label': label, as: field === 'custom_prompt' ? 'textarea' : 'input', rows: field === 'custom_prompt' ? 6 : undefined,
+          h(Form.Control, { className: 'text-input', 'aria-label': label, as: multiline ? 'textarea' : 'input', rows: multiline ? 6 : undefined,
             type: numeric ? 'number' : 'text', value: draft ?? '', ...options, isInvalid: !!error,
             onWheel: numeric ? event => event.stopPropagation() : undefined,
             onChange: event => setDraft(numeric ? Number(event.target.value) : event.target.value) }),
@@ -241,6 +243,7 @@
             onChange: key => { focusField.current = 'api-key'; return action.run(() => commit({}, key)); },
             renderField: (draft, setDraft) => h(EditGuard, { onChange: setEditing }, h(Form.Control, { type: 'password', className: 'text-input', 'aria-label': t('Replace API key (blank removes it)', '替换 API Key（留空可删除）'), value: draft, autoComplete: 'new-password', onChange: event => setDraft(event.target.value) })),
           }),
+          h(ParameterSetting, { onEditing: setEditing, value: config.request_parameters, disabled: action.busy, onChange: (value, onError) => { focusField.current = 'request_parameters'; return update('request_parameters', value, onError); } }),
           h(api.components.Setting, { id: 'mt-setting-connection', heading: t('Connection test', '连接测试'), subHeading: h('span', { role: 'status', 'aria-live': 'polite', onMouseEnter: () => setResultHovered(true), onMouseLeave: () => setResultHovered(false), className: connection?.state === 'failed' ? 'text-danger' : connection?.state === 'passed' ? 'text-success' : undefined }, connection?.message || '') },
             h(Busy, { buttonRef: testButton, size: null, busy: testing, disabled: action.busy, variant: 'primary', onFocus: () => setTestFocused(true), onBlur: () => setTestFocused(false), onClick: () => action.run(async () => {
               setConnection({ state: 'testing', message: t('Testing connection…', '正在测试连接…') });
@@ -251,7 +254,7 @@
           row('timeout', t('Timeout (seconds)', '超时（秒）'), t('Maximum duration of each model request (5–300 seconds).', '单次模型请求的最长等待时间（5–300 秒）。'), { min: 5, max: 300, step: 1 }),
           row('concurrency', t('Concurrency', '并发数'), t('Simultaneous requests within a Stash task (1–8).', '单个 Stash 任务内同时执行的请求数（1–8）。'), { min: 1, max: 8, step: 1 }),
           row('max_retries', t('Maximum retries', '最大重试次数'), t('Additional attempts after a transient failure (0–5).', '临时错误发生后的额外尝试次数（0–5）。'), { min: 0, max: 5, step: 1 }),
-          row('custom_prompt', t('Additional translation requirements', '附加翻译要求'), t('Optional style guidance; fidelity and output rules still apply.', '可选的翻译风格要求；仍遵守内容保真与输出规则。'))),
+          row('custom_prompt', t('Additional translation requirements', '附加翻译要求'), t('Optional style guidance; fidelity and output rules still apply. Edit to view the full text.', '可选的翻译风格要求；仍遵守内容保真与输出规则。点击编辑可查看完整内容。'))),
         h('p', { className: 'content text-muted small mb-0' }, t('Translation sends selected metadata to the configured service, never media files, paths or fingerprints. Retrying an interrupted request may incur duplicate charges.', '翻译会向配置的服务发送所选字段，不发送媒体文件、路径或指纹。中断后的重试可能重复计费。'))) : null,
       syncError ? h('div', { className: 'mt-feedback' }, h(ErrorNotice, { message: syncError, dismiss: () => setSyncError('') })) : null,
       action.message ? h('div', { className: 'mt-feedback' }, h(ErrorNotice, { message: action.message, dismiss: action.clear })) : null,
@@ -330,7 +333,8 @@
         h('div', { hidden: tab !== 'settings' }, h(Settings, { active: tab === 'settings' })),
         tab === 'jobs' ? h('div', { className: 'content mt-manager-content' },
           h('p', { className: 'text-muted small' }, t('Translation uses the Stash task queue. After a restart, pending work resumes on the next plugin visit.', '翻译使用 Stash 任务队列。重启后，待办会在下次访问插件时恢复。')),
-          jobs.length ? table([t('Status', '状态'), t('Language', '语言'), t('Fields', '字段'), t('Created', '创建时间'), t('Actions', '操作')], jobs.map(job => h('tr', { key: job.id, className: 'mt-job' },
+          jobs.length ? table([t('Task ID', '任务 ID'), t('Status', '状态'), t('Language', '语言'), t('Fields', '字段'), t('Created', '创建时间'), t('Actions', '操作')], jobs.map(job => h('tr', { key: job.id, className: 'mt-job' },
+            h('td', null, h('code', { className: 'mt-task-id', title: job.id }, job.id)),
             h('td', null, status(job.state)), h('td', null, job.target_locale),
             h('td', null, h('span', null, `${job.done}/${job.total}`), job.failed > 0 ? h('div', { className: 'text-danger small' }, t(`${job.failed} failed`, `${job.failed} 项失败`)) : null),
             h('td', { className: 'small' }, new Date(job.created).toLocaleString()),

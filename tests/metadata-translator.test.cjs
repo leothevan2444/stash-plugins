@@ -161,3 +161,131 @@ test('detail status reads existing scene-wide work in Original mode without auto
   assert.ok(calls.every(op => op === 'translations.lookup'));
   unwatch(); store.dispose();
 });
+
+const { requestParameters } = require('../plugins/metadata-translator/request-parameters.js');
+test('additional request parameters accept provider objects and reject unsafe request modes', () => {
+  for (const raw of ['', '  ', '{}']) assert.deepEqual(requestParameters(raw), {});
+  assert.deepEqual(requestParameters('{"thinking":{"type":"disabled"},"reasoning_effort":"medium","custom":[true,null,0.25]}'), { thinking: { type: 'disabled' }, reasoning_effort: 'medium', custom: [true,null,0.25] });
+  for (const raw of ['null', '[]', 'true', '42', '"text"', '{', '{} {}']) assert.throws(() => requestParameters(raw), /JSON object/);
+  for (const key of ['model','messages','stream','stream_options','n','tools','tool_choice','parallel_tool_calls','functions','function_call','extra_body','base_url','api_key','headers','extra_headers']) assert.throws(() => requestParameters(JSON.stringify({ [key]: null })), /cannot include/);
+});
+
+test('parameter edits permit another missing-field attempt while retaining valid cached text', async () => {
+  let submits = 0;
+  const store = createStore(helpers, async (op, payload) => {
+    if (op === 'jobs.submit') { submits++; return {}; }
+    return payload.keys.map(key => ({ key, state: key.field === 'title' ? 'ready' : 'missing', text: 'Cached title' }));
+  }, null);
+  const initial = { ...config, auto_translate: true, request_parameters: '' };
+  store.configure(initial); store.setShow(true); store.watch('a', scene, ['title', 'details']);
+  await store.refresh(); await store.refresh(); assert.equal(submits, 1);
+  store.configure({ ...initial, request_parameters: '{"thinking":{"type":"disabled"}}' });
+  assert.equal(store.text(scene, 'title'), 'Cached title');
+  store.watch('a', scene, ['title', 'details']); await store.refresh(); await store.refresh();
+  assert.equal(submits, 2); assert.equal(store.text(scene, 'title'), 'Cached title'); store.dispose();
+});
+
+const { parameterTree, serializeParameterTree } = require('../plugins/metadata-translator/request-parameters.js');
+test('recursive parameter trees preserve nested containers, escaped strings and exact numbers', () => {
+  const raw = '{"thinking":{"type":"disabled","nested":[9007199254740993,{"text":"a,}\\\""}]},"seed":9007199254740993,"effort":"medium","flag":true,"unset":null,"items":[false,1e999],"__proto__":"safe"}';
+  const tree = parameterTree(raw);
+  assert.equal(tree.type, 'object');
+  assert.equal(tree.children[0].children[1].children[0].value, '9007199254740993');
+  assert.equal(tree.children[1].value, '9007199254740993');
+  assert.equal(serializeParameterTree(tree), raw);
+  tree.children[0].children.push({ key:'budget',type:'number',value:'-1.2e3',children:[] });
+  assert.match(serializeParameterTree(tree), /"budget":-1.2e3/);
+  assert.equal(serializeParameterTree(parameterTree('  ')), '{}');
+  assert.equal(serializeParameterTree(parameterTree('{ "a" : [ {}, [], {"a":true} ] }')), '{"a":[{},[],{"a":true}]}');
+});
+test('tree validation scopes duplicate keys to each object and checks nested primitive types', () => {
+  const leaf = (key, type, value) => ({ key,type,value,children:[] });
+  const object = children => ({ key:'',type:'object',value:'',children });
+  for (const tree of [
+    object([leaf('', 'string', '')]),
+    object([leaf('x','string','a'),leaf('x','number','1')]),
+    object([{key:'nested', type:'object', value:'', children:[leaf('same','string','a'),leaf('same','string','b')]}]),
+    object([leaf('model','string','other')]),
+    ...[['number','"1"'], ['number','01'], ['boolean','null'], ['unknown','1']].map(([type,value]) => object([leaf('x',type,value)])),
+    {type:'array',children:[]},
+  ]) assert.throws(() => serializeParameterTree(tree));
+  const scoped = parameterTree('{"a":{"name":"one"},"b":{"name":"two"},"c":["a","b",null,true,0]}');
+  assert.doesNotThrow(() => serializeParameterTree(scoped));
+  scoped.children[2].children[4].value = 'wrong';
+  assert.throws(() => serializeParameterTree(scoped), /\$\["c"\]\[4\]/);
+});
+
+test('formatted JSON preview preserves exact literals and matches saved parameter values', () => {
+  const raw = '{"thinking":{"type":"disabled"},"items":[9007199254740993,1e999,null,"a\\nb"],"empty":{}}';
+  const tree = parameterTree(raw), formatted = serializeParameterTree(tree, undefined, 2);
+  assert.match(formatted, /\n  "thinking": \{\n    "type": "disabled"\n  \}/);
+  assert.match(formatted, /9007199254740993/); assert.match(formatted, /1e999/);
+  assert.match(formatted, /"a\\nb"/); assert.match(formatted, /"empty": \{\}/);
+  assert.equal(serializeParameterTree(parameterTree(formatted)), raw);
+});
+
+const { formatParameterDraft } = require('../plugins/metadata-translator/request-parameters.js');
+test('draft preview mirrors empty and duplicate keys, protected names and incomplete numbers', () => {
+  const tree = parameterTree('{"custom":{"value":1},"seed":9007199254740993}');
+  tree.children[0].key = '';
+  assert.match(formatParameterDraft(tree), /"": \{/);
+  assert.throws(() => serializeParameterTree(tree));
+  tree.children[0].children.push({key:'value',type:'string',value:'second',children:[]});
+  assert.equal((formatParameterDraft(tree).match(/"value":/g) || []).length, 2);
+  tree.children[1].key = 'model'; tree.children[1].value = '-';
+  assert.match(formatParameterDraft(tree), /"model": -\n/);
+  tree.children[1].value = '';
+  assert.match(formatParameterDraft(tree), /"model": \n/);
+  assert.doesNotMatch(formatParameterDraft(tree), /9007199254740993/);
+  tree.children[0].type = 'array';
+  assert.match(formatParameterDraft(tree), /"": \[\n    1,\n    "second"\n  \]/);
+  tree.children = [];
+  assert.equal(formatParameterDraft(tree), '{}');
+});
+
+const { analyzeParameterDraft } = require('../plugins/metadata-translator/request-parameters.js');
+test('draft diagnostics locate all invalid tokens without changing preview text or numeric precision', () => {
+  const tree = parameterTree('{"custom":{"a":1,"b":2},"count":9007199254740993,"safe":"text"}');
+  tree.children[0].key = '';
+  tree.children[0].children[1].key = 'a';
+  tree.children[1].value = '-';
+  tree.children[2].key = 'model';
+  const result = analyzeParameterDraft(tree);
+  assert.equal(result.text, formatParameterDraft(tree));
+  assert.equal(result.diagnostics.length, 5);
+  const marked = result.diagnostics.map(issue => result.text.slice(issue.start, issue.end));
+  assert.deepEqual(marked, ['""','"a"','"a"','-','"model"']);
+  assert.equal(result.diagnostics.find(issue => issue.kind === 'syntax').path, '$["count"]');
+  tree.children[1].value = '';
+  const empty = analyzeParameterDraft(tree).diagnostics.find(issue => issue.kind === 'syntax');
+  assert.equal(empty.start, empty.end);
+  tree.children[0].key = 'custom'; tree.children[0].children[1].key = 'b';
+  tree.children[1].value = '9007199254740993'; tree.children[2].key = 'safe';
+  assert.deepEqual(analyzeParameterDraft(tree).diagnostics, []);
+  assert.match(analyzeParameterDraft(tree).text, /9007199254740993/);
+});
+
+const { parameterDraftSnapshot } = require('../plugins/metadata-translator/request-parameters.js');
+test('draft change tracking ignores view state and catches type changes even when rendered JSON matches', () => {
+  const tree = parameterTree('{"value":"1","items":[1,null]}'), initial = parameterDraftSnapshot(tree);
+  tree.expanded = false; tree.id = 99; tree.children[0].id = 100;
+  tree.children[1].children[0].key = 'display-only-array-index';
+  assert.equal(parameterDraftSnapshot(tree), initial);
+  tree.children[0].type = 'number'; tree.children[0].value = '"1"';
+  assert.equal(formatParameterDraft(tree), formatParameterDraft(parameterTree('{"value":"1","items":[1,null]}')));
+  assert.notEqual(parameterDraftSnapshot(tree), initial);
+  tree.children[0].type = 'string'; tree.children[0].value = '1';
+  assert.equal(parameterDraftSnapshot(tree), initial);
+  tree.children.push({key:'',type:'string',value:'',children:[]});
+  assert.notEqual(parameterDraftSnapshot(tree), initial);
+  tree.children.pop(); assert.equal(parameterDraftSnapshot(tree), initial);
+});
+
+const { parameterCounts } = require('../plugins/metadata-translator/request-parameters.js');
+test('parameter summary counts every non-root node exactly once', () => {
+  for (const raw of ['', '{}', '  {} ']) assert.deepEqual(parameterCounts(raw), {topLevel:0,total:0});
+  assert.deepEqual(parameterCounts('{"a":{"b":1},"c":[true,{"d":null},[]],"e":""}'), {topLevel:3,total:8});
+  assert.deepEqual(parameterCounts('{"a":{},"b":[]}'), {topLevel:2,total:2});
+  assert.deepEqual(parameterCounts('{"seed":9007199254740993}'), {topLevel:1,total:1});
+  assert.throws(() => parameterCounts('[]'));
+});

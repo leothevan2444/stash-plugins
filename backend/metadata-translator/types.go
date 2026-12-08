@@ -77,6 +77,7 @@ type Config struct {
 	Concurrency int      `json:"concurrency"`
 	Retries     int      `json:"max_retries"`
 	Prompt      string   `json:"custom_prompt"`
+	Parameters  string   `json:"request_parameters"`
 }
 
 func DefaultConfig() Config {
@@ -123,7 +124,8 @@ func (c *Config) Validate() error {
 		}
 	}
 	c.Model = strings.TrimSpace(c.Model)
-	return nil
+	_, err := requestParameters(c.Parameters)
+	return err
 }
 func Locale(raw string) (string, error) {
 	raw = strings.TrimSpace(strings.ReplaceAll(raw, "_", "-"))

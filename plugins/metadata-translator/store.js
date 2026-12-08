@@ -89,7 +89,7 @@
   }
   function configure(config) {
     const old = state.config;
-    if (old && ['base_url', 'model', 'custom_prompt', 'auto_translate'].some(field => old[field] !== config[field])) attempted.clear();
+    if (old && ['base_url', 'model', 'custom_prompt', 'request_parameters', 'auto_translate'].some(field => old[field] !== config[field])) attempted.clear();
     state.config = config; state.generation++; interests.clear(); requested.clear(); notify();
   }
   function setUILocale(value) { const old = target(); state.uiLocale = value; if (old !== target()) { state.generation++; interests.clear(); requested.clear(); notify(); } }

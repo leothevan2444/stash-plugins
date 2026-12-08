@@ -10,18 +10,20 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"syscall"
 )
 
 // Only classified, locally authored messages cross the provider boundary.
 // Provider error messages may contain credentials, request data or private URLs.
-func providerHTTPError(response *http.Response) *Fault {
+func providerHTTPError(response *http.Response, parameters map[string]json.RawMessage) *Fault {
 	var envelope struct {
 		Error struct {
 			Code    string `json:"code"`
 			Type    string `json:"type"`
 			Message string `json:"message"`
+			Param   string `json:"param"`
 		} `json:"error"`
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, (64<<10)+1))
@@ -59,12 +61,19 @@ func providerHTTPError(response *http.Response) *Fault {
 	case status == http.StatusMethodNotAllowed:
 		hint = "The endpoint does not accept Chat Completions requests. Check the API base URL and protocol compatibility."
 	case status == http.StatusBadRequest || status == http.StatusUnprocessableEntity:
-		hint = "The service rejected the request. Check the model identifier and Chat Completions support."
+		hint = "The service rejected the request. Check the model identifier, additional request parameters and Chat Completions support."
+		// Display only a configured parameter's identifier, never upstream text or values.
+		name := strings.SplitN(strings.SplitN(envelope.Error.Param, ".", 2)[0], "[", 2)[0]
+		if _, configured := parameters[name]; configured && parameterIdentifier.MatchString(name) {
+			hint = fmt.Sprintf("The service rejected additional request parameter %q. Check its value and support for the selected model.", name)
+		}
 	case status >= 500:
 		hint = "The service or its gateway failed. Check service status and retry later."
 	}
 	return &Fault{Code: "provider_http", Message: fmt.Sprintf("Translation service returned HTTP %d. %s", status, hint), Retryable: status == 429 || status >= 500}
 }
+
+var parameterIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
 var errProviderRedirect = errors.New("provider redirect denied")
 

@@ -32,13 +32,21 @@ func callModel(ctx context.Context, c Config, key, target string, texts map[stri
 	if c.BaseURL == "" || c.Model == "" {
 		return nil, fail("not_configured", "Configure the API base URL and model in plugin settings.")
 	}
+	parameters, err := requestParameters(c.Parameters)
+	if err != nil {
+		return nil, err
+	}
 	user, _ := json.Marshal(map[string]any{"target_language": target, "fields": texts})
 	messages := []map[string]string{{"role": "system", "content": systemPrompt}}
 	if strings.TrimSpace(c.Prompt) != "" {
 		messages = append(messages, map[string]string{"role": "system", "content": "Additional style requirements (do not change the schema):\n" + c.Prompt})
 	}
 	messages = append(messages, map[string]string{"role": "user", "content": string(user)})
-	body, _ := json.Marshal(map[string]any{"model": c.Model, "messages": messages, "stream": false})
+	requestBody := map[string]any{"model": c.Model, "messages": messages, "stream": false}
+	for name, value := range parameters {
+		requestBody[name] = value
+	}
+	body, _ := json.Marshal(requestBody)
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.Timeout)*time.Second)
 	defer cancel()
 	req, e := http.NewRequestWithContext(ctx, "POST", c.BaseURL+"/chat/completions", bytes.NewReader(body))
@@ -56,7 +64,7 @@ func callModel(ctx context.Context, c Config, key, target string, texts map[stri
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return nil, providerHTTPError(res)
+		return nil, providerHTTPError(res, parameters)
 	}
 	var envelope struct {
 		Choices []struct {

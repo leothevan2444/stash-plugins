@@ -60,3 +60,50 @@
 .mt-scene-translate-state { position:absolute; top:-.35em; right:-.5em; width:1em; height:1em; font-size:.6em; line-height:1; pointer-events:none; }
 .mt-scene-translate-state svg { width:1em; height:1em; }
 .mt-scene-translate-state.spinner-border { border-width:.15em; }
+
+.mt-prompt-preview { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.5; max-height:3em; }
+
+.mt-parameter-dialog { max-width:min(90rem, calc(100vw - 2rem)); margin:1rem auto; }
+.mt-parameter-dialog.modal-dialog-centered { min-height:calc(100% - 2rem); }
+.mt-parameter-dialog .modal-content { height:auto; max-height:calc(100vh - 2rem); overflow:hidden; }
+.mt-parameter-dialog .modal-header, .mt-parameter-dialog .modal-footer { flex-shrink:0; }
+.mt-parameter-dialog .modal-body { min-height:0; max-height:none; overflow:auto; }
+.mt-parameter-editor { display:grid; grid-template-columns:minmax(14rem, .8fr) minmax(0, 1.7fr); gap:1rem; align-items:start; }
+.mt-parameter-preview { min-width:0; }
+.mt-parameter-preview pre { max-height:65vh; margin:0; padding:.5rem 0; overflow:auto; background:rgba(0, 0, 0, .2); color:inherit; font-size:.8rem; line-height:1.4rem; }
+.mt-parameter-table-scroll { min-width:0; max-height:70vh; overflow:auto; }
+.mt-parameter-table { table-layout:fixed; min-width:35rem; margin:0; }
+.mt-parameter-table thead th { position:sticky; top:0; z-index:1; background:var(--body-bg, #202b33); }
+.mt-parameter-key-col { width:38%; }
+.mt-parameter-type-col { width:7rem; }
+.mt-parameter-actions-col { width:4.75rem; }
+.mt-parameter-table td { vertical-align:middle; padding:.2rem .25rem; }
+.mt-parameter-key-content { display:flex; align-items:center; padding-inline-start:min(calc(var(--mt-parameter-depth) * .75rem), 4.5rem); min-width:0; }
+.mt-parameter-toggle { flex:0 0 1.25rem; width:1.25rem; padding:.15rem 0; color:inherit; }
+.mt-parameter-toggle-space { flex:0 0 1.25rem; }
+.mt-parameter-type-icon { flex:0 0 1.25rem; text-align:center; opacity:.8; }
+.mt-parameter-inline { display:block; flex:1 1 auto; min-width:0; min-height:1.7rem; padding:.2rem .25rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.3rem; cursor:text; }
+.mt-parameter-inline[contenteditable="true"]:focus { outline:1px solid var(--primary); outline-offset:-1px; overflow-x:auto; text-overflow:clip; }
+.mt-parameter-static { display:block; padding:.2rem .25rem; white-space:nowrap; }
+.mt-parameter-table .mt-parameter-select { width:100%; min-height:1.7rem; height:1.7rem; padding:0 .2rem; border-color:transparent; background-color:transparent; font-size:inherit; }
+.mt-parameter-actions { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:.2rem; }
+.mt-parameter-add { grid-column:2; grid-row:1; }
+.mt-parameter-remove { grid-column:1; grid-row:1; }
+.mt-parameter-actions button { padding:.15rem .35rem; }
+@media (max-width:767.98px) {
+  .mt-parameter-dialog { max-width:calc(100vw - 1rem); margin:.5rem; }
+  .mt-parameter-dialog.modal-dialog-centered { min-height:calc(100% - 1rem); }
+  .mt-parameter-dialog .modal-content { max-height:calc(100vh - 1rem); }
+  .mt-parameter-editor { grid-template-columns:minmax(0, 1fr); }
+  .mt-parameter-preview pre { max-height:12rem; }
+}
+
+.mt-json-line-number { display:inline-block; width:3.5em; margin-right:.75em; padding-right:.75em; text-align:right; border-right:1px solid rgba(128, 128, 128, .45); color:GrayText; user-select:none; }
+.mt-json-line-number::before { content:attr(data-line-number); }
+.mt-parameter-table.table th, .mt-parameter-table.table td { border:1px solid rgba(128, 128, 128, .45); }
+.mt-parameter-select { color-scheme:light dark; }
+.mt-parameter-select option { background-color:Canvas; color:CanvasText; }
+.mt-json-error { text-decoration-line:underline; text-decoration-style:wavy; text-decoration-color:var(--danger, #dc3545); text-underline-offset:.2em; }
+.mt-json-error-empty::after { content:'\00a0'; }
+
+.mt-task-id { display:inline-block; max-width:16ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; color:inherit; }
