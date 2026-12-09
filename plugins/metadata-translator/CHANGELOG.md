@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Replace the model response boolean with explicit translated, already-target-language and preserve-original results.
+- Let the model preserve entire names and identifiers across languages without local classification rules; keep exact originals as successful cached results.
+- Retain language checks for already-target-language results, partial field retries and existing caches; reject missing or unsupported result types.
+
 ## 0.4.0
 
 - Add confirmed whole-library incremental translation from native Tasks and the plugin manager, with paged preparation, persistent checkpoints and shared active work.

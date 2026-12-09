@@ -35,7 +35,10 @@ def run(image):
                 block_next.clear()
                 request_started.set()
                 release_request.wait(timeout=30)
-            content = {key: {'source_locale': 'ja', 'translated': True, 'text': 'Translated ' + value} for key, value in fields.items()}
+            content = {key: {'source_locale': 'ja', 'result': 'translated', 'text': 'Translated ' + value} for key, value in fields.items()}
+            for key, value in fields.items():
+                if value == 'Synthetic Series Ω':
+                    content[key] = {'source_locale': 'en', 'result': 'preserve_original'}
             raw = json.dumps({'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(content)}}]}).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
@@ -219,7 +222,23 @@ def run(image):
                 assert db.execute("SELECT value FROM meta WHERE key='worker_interruptions'").fetchone()[0] == '1'
                 assert db.execute('SELECT count(*) FROM worker').fetchone()[0] == 0
             assert len(calls) == before + 1
-            print('Real Stash Raw Plugin integration passed: native queue and WebSocket progress events, authenticated source reads, provider, cache, originals, restart persistence, interrupted-request recovery, confirmed whole-library incremental translation, and terminal native status for fatal worker errors.')
+            preserved = gql('mutation($input:SceneCreateInput!){sceneCreate(input:$input){id}}', {'input': {'title': 'Synthetic Series Ω'}})['sceneCreate']
+            before_preservation = len(calls)
+            receipt = operation('jobs.submit', {'ids': [preserved['id']], 'target_locale': 'zh-Hans', 'fields': ['title']})
+            for _ in range(100):
+                fields = operation('jobs.get', {'id': receipt['job_id']})
+                if fields and fields[0]['state'] == 'succeeded':
+                    break
+                time.sleep(.1)
+            else:
+                raise TimeoutError('Model-preserved series name did not succeed')
+            assert fields[0]['attempts'] == 1 and len(calls) == before_preservation + 1, fields
+            with sqlite3.connect(state / 'plugin-data/metadata-translator/translations.sqlite') as db:
+                cached = db.execute("SELECT unchanged,text FROM translations WHERE entity=? AND field='title' AND locale='zh-Hans'", (str(preserved['id']),)).fetchone()
+                assert cached == (1, ''), cached
+            operation('jobs.submit', {'ids': [preserved['id']], 'target_locale': 'zh-Hans', 'fields': ['title']})
+            assert len(calls) == before_preservation + 1, 'Preserved cached name was resent'
+            print('Real Stash Raw Plugin integration passed: native queue and WebSocket progress events, authenticated source reads, provider, cache, originals, restart persistence, interrupted-request recovery, confirmed whole-library incremental translation, terminal native status for fatal worker errors, and cached cross-language model preservation.')
         except Exception as error:
             if isinstance(error, subprocess.CalledProcessError):
                 print(f'Subprocess failed (exit {error.returncode}):\n{error.stderr or error.stdout or str(error)}', flush=True)

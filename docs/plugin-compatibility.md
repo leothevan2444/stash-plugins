@@ -29,6 +29,10 @@ The v0.4.0 working tree passed the complete 110-case browser suite on both v0.31
 
 Real-Stash integration passed on both targets with confirmed whole-library incremental translation, cache/active-work reuse, preview cancellation, restart persistence and interruption recovery. Fault injection confirmed that Raw Plugin errors can still finish the native job; a surviving matching worker lease is therefore reconciled independently of the native success label. Backend regressions cover a 10,001-scene checkpointed scope, schema upgrades, cancellation ownership, persisted three-attempt recovery limits and manual reset. All provider traffic in these checks used synthetic metadata and local mock services.
 
+### Metadata Translator v0.4.1 model results
+
+Both v0.31.1 and v0.32.0 passed the existing four browser smoke cases and isolated backend integration with the explicit model result protocol. Integration additionally verifies a model-preserved English series name succeeds for a Chinese target, creates an unchanged cache marker and is not sent again by a later incremental submission. Provider tests cover all three results, original-text fidelity, model-only preservation decisions, partial retries, malformed/legacy output and refusals. This backend change did not rerun the complete browser matrix; the v0.4.0 full-suite record above remains the UI baseline. No real-library provider requests were made.
+
 ## Capability checks
 
 Each plugin owns its own small `compatibility.js` module and feature registry. Neither plugin depends on the other's runtime or global namespace. Keep feature state in memory for the page session; do not change Stash settings, translation storage or plugin enablement automatically.

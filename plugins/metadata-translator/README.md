@@ -63,6 +63,22 @@ Manual, on-demand, batch and retry translations and **Test connection** share th
 
 Changing the URL or model preserves the JSON. Changing parameters clears the connection-test result and allows another on-demand attempt for missing fields. Active workers keep their captured configuration; subsequent worker batches use the saved settings. Successful cached translations remain available. Use **Translate** to generate a fresh translation with the new parameters; parameter edits do not automatically retranslate the library.
 
+## Model result contract
+
+The model decides how each requested field should be handled. The plugin does not add local name, identifier or language-detection rules to choose a result. User-message input remains `{"target_language":"zh-Hans","fields":{"title":"Example series"}}`; system instructions and any configured additional requirements accompany it.
+
+Each field in the model's JSON response uses `source_locale` and one `result`:
+
+| Result | Meaning | Text |
+| --- | --- | --- |
+| `translated` | Translate the field into the requested language, retaining names and identifiers within it. | A non-empty `text` is required. |
+| `already_target_language` | The original is already compatible with the target language. | Omit `text`; the plugin validates language compatibility and uses the original. |
+| `preserve_original` | The entire field should remain unchanged, such as a name, series name, identifier or content without natural language. | Omit `text`; the plugin uses the exact original regardless of its source language. |
+
+For example, `{"title":{"source_locale":"en","result":"preserve_original"}}` is valid for a model-preserved English series name with a Chinese target. A descriptive sentence containing a name should use `translated`, with the name retained inside the translated sentence. Preservation is not a refusal or error fallback. Refusals, missing/unknown result types and malformed translations still fail normally. The old model-output `translated` boolean is no longer accepted on its own; additional requirements must not prescribe the old schema.
+
+Both unchanged results are cached as successful original-text markers, so they are skipped by subsequent on-demand and library-completion requests. Existing translations and unchanged markers remain valid; this update does not clear caches or automatically retry historical failures. The response classification is not stored as a separate database field. Retry a previously failed field explicitly to use the new protocol.
+
 ## Original and translated display
 
 The top-right **language icon + Original / Translation** button switches display in the current browser, using the same button style as native Stash navigation. Its label and pressed state indicate the current mode; the tooltip includes the target language. It starts in original mode, remembers your choice, and synchronizes that choice across the browser's tabs. Other browsers/devices keep their own display preference.

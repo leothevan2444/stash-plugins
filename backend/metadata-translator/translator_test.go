@@ -63,7 +63,7 @@ func (h *fakeHost) change(s Scene)                        { h.mu.Lock(); defer h
 func translated(fields map[string]string, _ int) (any, int) {
 	out := map[string]any{}
 	for f, v := range fields {
-		out[f] = map[string]any{"source_locale": "ja", "translated": true, "text": "English " + v}
+		out[f] = map[string]any{"source_locale": "ja", "result": "translated", "text": "English " + v}
 	}
 	return out, 200
 }
@@ -245,7 +245,11 @@ func TestNoOpAndUnknownDetection(t *testing.T) {
 					if unknown {
 						lang = "bad language!"
 					}
-					out[f] = map[string]any{"source_locale": lang, "translated": unknown, "text": "Model echo"}
+					result := "already_target_language"
+					if unknown {
+						result = "translated"
+					}
+					out[f] = map[string]any{"source_locale": lang, "result": result, "text": "Model echo"}
 				}
 				return out, 200
 			})
@@ -370,7 +374,7 @@ func TestSecretPermissionsAndURLIndependentKey(t *testing.T) {
 	var authorized atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authorized.Store(r.Header.Get("Authorization") == "Bearer unique-secret")
-		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": `{"title":{"source_locale":"ja","translated":true,"text":"English synthetic title"}}`}}}})
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": `{"title":{"source_locale":"ja","result":"translated","text":"English synthetic title"}}`}}}})
 	}))
 	defer server.Close()
 	c.BaseURL = server.URL + "/v1"

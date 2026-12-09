@@ -33,7 +33,7 @@ class MetadataTranslatorRuntimeTest(unittest.TestCase):
                 if self.path == '/v1/chat/completions':
                     calls.append(body)
                     fields = json.loads(body['messages'][-1]['content'])['fields']
-                    result = {name: {'source_locale': 'ja', 'translated': True, 'text': 'Translated ' + text} for name, text in fields.items()}
+                    result = {name: {'source_locale': 'ja', 'result': 'translated', 'text': 'Translated ' + text} for name, text in fields.items()}
                     response = {'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(result)}}]}
                 else:
                     sessions.append(self.headers.get('Cookie', ''))
