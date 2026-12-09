@@ -80,6 +80,8 @@ func (a *App) Preview(ctx context.Context, in Submit) (any, error) {
 	return map[string]any{"plan_id": token, "count": len(scenes), "target_locale": in.Locale, "fields": in.Fields}, e
 }
 func (a *App) Submit(ctx context.Context, in Submit) (any, error) {
+	// Reconcile a cancelled old worker before accepting explicitly new work.
+	a.Kick(ctx)
 	if in.Automatic {
 		c, e := a.Config()
 		if e != nil {
@@ -96,6 +98,13 @@ func (a *App) Submit(ctx context.Context, in Submit) (any, error) {
 		}
 	}
 	if in.Plan != "" {
+		var library int
+		if err := a.DB.QueryRow(`SELECT count(*) FROM library_plans WHERE job=?`, in.Plan).Scan(&library); err != nil {
+			return nil, err
+		}
+		if library > 0 {
+			return nil, fail("invalid_plan", "Confirm whole-library plans through their preview.")
+		}
 		var state, fields, locale string
 		var expires int64
 		e := a.DB.QueryRow(`SELECT state,fields,locale,expires FROM jobs WHERE id=?`, in.Plan).Scan(&state, &fields, &locale, &expires)
@@ -164,87 +173,7 @@ func (a *App) Submit(ctx context.Context, in Submit) (any, error) {
 				return e
 			}
 		}
-		for _, s := range scenes {
-			for _, f := range in.Fields {
-				if in.Only != nil && !in.Only[s.ID+":"+f] {
-					continue
-				}
-				text := s.Text(f)
-				if strings.TrimSpace(text) == "" {
-					continue
-				}
-				hash := Hash(text)
-				if _, e := tx.Exec(`INSERT INTO sources VALUES(?,?,?,?,'und',?) ON CONFLICT(entity,field,hash) DO UPDATE SET updated=excluded.updated`, s.ID, f, hash, text, now()); e != nil {
-					return e
-				}
-				if _, e := tx.Exec(`INSERT OR IGNORE INTO epochs VALUES(?,?,?,?,0)`, s.ID, f, hash, in.Locale); e != nil {
-					return e
-				}
-				var active int
-				if err := tx.QueryRow(`SELECT count(*) FROM items i JOIN epochs e ON e.entity=i.entity AND e.field=i.field AND e.hash=i.hash AND e.locale=i.locale AND e.generation=i.generation WHERE i.entity=? AND i.field=? AND i.hash=? AND i.locale=? AND i.state IN ('queued','running')`, s.ID, f, hash, in.Locale).Scan(&active); err != nil {
-					return err
-				}
-				// Repeated manual requests share work already queued or running.
-				if in.Force && active == 0 {
-					if _, e := tx.Exec(`UPDATE epochs SET generation=generation+1 WHERE entity=? AND field=? AND hash=? AND locale=?`, s.ID, f, hash, in.Locale); e != nil {
-						return e
-					}
-				}
-				var generation int
-				if e := tx.QueryRow(`SELECT generation FROM epochs WHERE entity=? AND field=? AND hash=? AND locale=?`, s.ID, f, hash, in.Locale).Scan(&generation); e != nil {
-					return e
-				}
-				var cached int
-				if !in.Force {
-					if e := tx.QueryRow(`SELECT count(*) FROM translations WHERE entity=? AND field=? AND hash=? AND locale IN (?,?)`, s.ID, f, hash, in.Locale, NeutralLocale(in.Locale)).Scan(&cached); e != nil {
-						return e
-					}
-				}
-				if cached > 0 {
-					var completed string
-					err := tx.QueryRow(`SELECT id FROM items WHERE entity=? AND field=? AND hash=? AND locale IN (?,?) AND state='succeeded' ORDER BY generation DESC LIMIT 1`, s.ID, f, hash, in.Locale, NeutralLocale(in.Locale)).Scan(&completed)
-					if err == nil {
-						if _, err = tx.Exec(`INSERT OR IGNORE INTO job_items VALUES(?,?)`, token, completed); err != nil {
-							return err
-						}
-						continue
-					}
-					if err != sql.ErrNoRows {
-						return err
-					}
-				}
-				// A new submission gets a fresh generation for missing terminal fields.
-				// The browser deduplicates automatic submissions within the current view.
-				if !in.Force && cached == 0 {
-					var previousState string
-					err := tx.QueryRow(`SELECT state FROM items WHERE entity=? AND field=? AND hash=? AND locale=? AND generation=?`, s.ID, f, hash, in.Locale, generation).Scan(&previousState)
-					if err != nil && err != sql.ErrNoRows {
-						return err
-					}
-					if previousState == "failed" || previousState == "stale" || previousState == "cancelled" {
-						if _, err := tx.Exec(`UPDATE epochs SET generation=generation+1 WHERE entity=? AND field=? AND hash=? AND locale=?`, s.ID, f, hash, in.Locale); err != nil {
-							return err
-						}
-						generation++
-					}
-				}
-				item := id()
-				state := "queued"
-				if cached > 0 {
-					state = "succeeded"
-				}
-				if _, e := tx.Exec(`INSERT OR IGNORE INTO items(id,entity,field,hash,locale,generation,state) VALUES(?,?,?,?,?,?,?)`, item, s.ID, f, hash, in.Locale, generation, state); e != nil {
-					return e
-				}
-				if e := tx.QueryRow(`SELECT id FROM items WHERE entity=? AND field=? AND hash=? AND locale=? AND generation=?`, s.ID, f, hash, in.Locale, generation).Scan(&item); e != nil {
-					return e
-				}
-				if _, e := tx.Exec(`INSERT OR IGNORE INTO job_items VALUES(?,?)`, token, item); e != nil {
-					return e
-				}
-			}
-		}
-		return nil
+		return a.enqueueScenes(tx, token, in, scenes)
 	})
 	if e != nil {
 		return nil, e
@@ -271,6 +200,91 @@ func (a *App) Submit(ctx context.Context, in Submit) (any, error) {
 	return map[string]any{"job_id": token, "dispatch_error": warning, "pending_keys": pending}, nil
 }
 
+// enqueueScenes shares cache/generation/deduplication rules across submissions.
+func (a *App) enqueueScenes(tx *sql.Tx, token string, in Submit, scenes []Scene) error {
+	for _, s := range scenes {
+		for _, f := range in.Fields {
+			if in.Only != nil && !in.Only[s.ID+":"+f] {
+				continue
+			}
+			text := s.Text(f)
+			if strings.TrimSpace(text) == "" {
+				continue
+			}
+			hash := Hash(text)
+			if _, e := tx.Exec(`INSERT INTO sources VALUES(?,?,?,?,'und',?) ON CONFLICT(entity,field,hash) DO UPDATE SET updated=excluded.updated`, s.ID, f, hash, text, now()); e != nil {
+				return e
+			}
+			if _, e := tx.Exec(`INSERT OR IGNORE INTO epochs VALUES(?,?,?,?,0)`, s.ID, f, hash, in.Locale); e != nil {
+				return e
+			}
+			var active int
+			if err := tx.QueryRow(`SELECT count(*) FROM items i JOIN epochs e ON e.entity=i.entity AND e.field=i.field AND e.hash=i.hash AND e.locale=i.locale AND e.generation=i.generation WHERE i.entity=? AND i.field=? AND i.hash=? AND i.locale=? AND i.state IN ('queued','running')`, s.ID, f, hash, in.Locale).Scan(&active); err != nil {
+				return err
+			}
+			// Repeated manual requests share work already queued or running.
+			if in.Force && active == 0 {
+				if _, e := tx.Exec(`UPDATE epochs SET generation=generation+1 WHERE entity=? AND field=? AND hash=? AND locale=?`, s.ID, f, hash, in.Locale); e != nil {
+					return e
+				}
+			}
+			var generation int
+			if e := tx.QueryRow(`SELECT generation FROM epochs WHERE entity=? AND field=? AND hash=? AND locale=?`, s.ID, f, hash, in.Locale).Scan(&generation); e != nil {
+				return e
+			}
+			var cached int
+			if !in.Force {
+				if e := tx.QueryRow(`SELECT count(*) FROM translations WHERE entity=? AND field=? AND hash=? AND locale IN (?,?)`, s.ID, f, hash, in.Locale, NeutralLocale(in.Locale)).Scan(&cached); e != nil {
+					return e
+				}
+			}
+			if cached > 0 {
+				var completed string
+				err := tx.QueryRow(`SELECT id FROM items WHERE entity=? AND field=? AND hash=? AND locale IN (?,?) AND state='succeeded' ORDER BY generation DESC LIMIT 1`, s.ID, f, hash, in.Locale, NeutralLocale(in.Locale)).Scan(&completed)
+				if err == nil {
+					if _, err = tx.Exec(`INSERT OR IGNORE INTO job_items VALUES(?,?)`, token, completed); err != nil {
+						return err
+					}
+					continue
+				}
+				if err != sql.ErrNoRows {
+					return err
+				}
+			}
+			// A new submission gets a fresh generation for missing terminal fields.
+			// The browser deduplicates automatic submissions within the current view.
+			if !in.Force && cached == 0 {
+				var previousState string
+				err := tx.QueryRow(`SELECT state FROM items WHERE entity=? AND field=? AND hash=? AND locale=? AND generation=?`, s.ID, f, hash, in.Locale, generation).Scan(&previousState)
+				if err != nil && err != sql.ErrNoRows {
+					return err
+				}
+				if previousState == "failed" || previousState == "stale" || previousState == "cancelled" {
+					if _, err := tx.Exec(`UPDATE epochs SET generation=generation+1 WHERE entity=? AND field=? AND hash=? AND locale=?`, s.ID, f, hash, in.Locale); err != nil {
+						return err
+					}
+					generation++
+				}
+			}
+			item := id()
+			state := "queued"
+			if cached > 0 {
+				state = "succeeded"
+			}
+			if _, e := tx.Exec(`INSERT OR IGNORE INTO items(id,entity,field,hash,locale,generation,state) VALUES(?,?,?,?,?,?,?)`, item, s.ID, f, hash, in.Locale, generation, state); e != nil {
+				return e
+			}
+			if e := tx.QueryRow(`SELECT id FROM items WHERE entity=? AND field=? AND hash=? AND locale=? AND generation=?`, s.ID, f, hash, in.Locale, generation).Scan(&item); e != nil {
+				return e
+			}
+			if _, e := tx.Exec(`INSERT OR IGNORE INTO job_items VALUES(?,?)`, token, item); e != nil {
+				return e
+			}
+		}
+	}
+	return nil
+}
+
 // Kick reserves dispatch in SQLite before asking Stash to schedule a worker.
 // The lease covers process boundaries; Stash job descriptions disambiguate reused IDs.
 func (a *App) settleJobs() error {
@@ -291,6 +305,7 @@ func (a *App) Kick(ctx context.Context) string {
 	}
 	var token, job, phase string
 	var expiry int64
+	interrupted := false
 	e = a.DB.QueryRow(`SELECT token,job_id,expires,phase FROM worker WHERE id=1`).Scan(&token, &job, &expiry, &phase)
 	if e == nil {
 		status, description, err := a.Host.Job(ctx, job)
@@ -299,18 +314,28 @@ func (a *App) Kick(ctx context.Context) string {
 		}
 		// Recognize already queued tasks created before the display-name change.
 		ours := description == "Metadata Translator "+token || description == "Running plugin task: Metadata Translator "+token
+		interrupted = ours && (status == "FINISHED" || status == "FAILED")
 		if ours && (status == "READY" || status == "RUNNING" || status == "STOPPING") && (phase != "running" || expiry > now()) {
 			return ""
 		}
 		if ours && status == "CANCELLED" {
-			_ = a.transaction(ctx, func(tx *sql.Tx) error {
-				_, e := tx.Exec(`UPDATE jobs SET state='cancelled' WHERE state='queued'`)
+			err := a.transaction(ctx, func(tx *sql.Tx) error {
+				_, e := tx.Exec(`UPDATE jobs SET state='cancelled' WHERE state IN ('queued','preparing')`)
 				if e != nil {
 					return e
 				}
-				_, e = tx.Exec(`UPDATE items SET state='cancelled',owner='' WHERE state IN ('queued','running')`)
+				if _, e = tx.Exec(`UPDATE library_plans SET phase='cancelled' WHERE phase IN ('enumerating','checking','enqueuing')`); e != nil {
+					return e
+				}
+				if _, e = tx.Exec(`UPDATE items SET state='cancelled',owner='' WHERE state IN ('queued','running')`); e != nil {
+					return e
+				}
+				_, e = tx.Exec(`DELETE FROM worker WHERE token=?`, token)
 				return e
 			})
+			if err != nil {
+				return "Cannot reconcile cancelled translation work."
+			}
 		} else if expiry > now() && !ours && status != "MISSING" && job == "" {
 			return ""
 		} else if expiry > now() && job == "" {
@@ -321,6 +346,11 @@ func (a *App) Kick(ctx context.Context) string {
 		}
 	}
 	observed := token
+	if interrupted {
+		if err := a.recordInterruption(ctx, observed); err != nil {
+			return "Cannot record interrupted worker recovery."
+		}
+	}
 	token = id()
 	e = a.transaction(ctx, func(tx *sql.Tx) error {
 		// Retry interrupted requests against the same persisted attempt budget.
@@ -328,11 +358,15 @@ func (a *App) Kick(ctx context.Context) string {
 			return e
 		}
 		var pending int
-		if e := tx.QueryRow(`SELECT count(*) FROM items i WHERE state='queued' AND EXISTS(SELECT 1 FROM job_items ji JOIN jobs j ON j.id=ji.job WHERE ji.item=i.id AND j.state='queued')`).Scan(&pending); e != nil {
+		if e := tx.QueryRow(`SELECT (SELECT count(*) FROM items i WHERE state='queued' AND EXISTS(SELECT 1 FROM job_items ji JOIN jobs j ON j.id=ji.job WHERE ji.item=i.id AND j.state='queued')) + (SELECT count(*) FROM library_plans p JOIN jobs j ON j.id=p.job WHERE p.phase IN ('enumerating','checking','enqueuing') AND (j.state='preparing' OR (j.state='draft' AND j.expires>?)))`, now()).Scan(&pending); e != nil {
 			return e
 		}
 		if pending == 0 {
-			return nil
+			_, err := tx.Exec(`DELETE FROM worker WHERE token=?`, observed)
+			return err
+		}
+		if err := a.guardRecovery(tx); err != nil {
+			return err
 		}
 		r, e := tx.Exec(`INSERT INTO worker VALUES(1,?,'',?,'scheduled') ON CONFLICT(id) DO UPDATE SET token=excluded.token,job_id='',expires=excluded.expires,phase='scheduled' WHERE worker.expires<=? OR worker.token=?`, token, now()+120000, now(), observed)
 		if e != nil {
@@ -345,6 +379,9 @@ func (a *App) Kick(ctx context.Context) string {
 		return nil
 	})
 	if e != nil {
+		if e == errRecoveryPaused {
+			return recoveryPausedMessage
+		}
 		return "Cannot reserve the translation worker."
 	}
 	if token == "" {
@@ -557,6 +594,16 @@ func (a *App) Worker(ctx context.Context, token string) (any, error) {
 	}()
 	start := time.Now()
 	started := 0
+	for step := 0; step < 5 && time.Since(start) < 30*time.Second; step++ {
+		worked, err := a.libraryStep(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !worked {
+			break
+		}
+		pulse()
+	}
 	// Use the same configuration snapshot for concurrency and the five-group budget.
 	batchLimit := c.Concurrency * 5
 	for started < batchLimit && time.Since(start) < 30*time.Second {
@@ -609,7 +656,19 @@ func (a *App) Worker(ctx context.Context, token string) (any, error) {
 		}
 	}
 	stop()
-	_, e = a.DB.Exec(`DELETE FROM worker WHERE token=?`, token)
+	e = a.transaction(ctx, func(tx *sql.Tx) error {
+		var active int
+		if err := tx.QueryRow(`SELECT count(*) FROM worker WHERE token=?`, token).Scan(&active); err != nil {
+			return err
+		}
+		if active > 0 {
+			if _, err := tx.Exec(`DELETE FROM meta WHERE key IN ('worker_interruptions','worker_interruption_token')`); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(`DELETE FROM worker WHERE token=?`, token)
+		return err
+	})
 	if e != nil {
 		return nil, e
 	}
@@ -617,9 +676,9 @@ func (a *App) Worker(ctx context.Context, token string) (any, error) {
 	return map[string]any{"processed_scenes": started, "dispatch_error": warning}, nil
 }
 func (a *App) Jobs(ctx context.Context, p PageOptions) (any, error) {
-	a.Kick(ctx)
+	warning := a.Kick(ctx)
 	var totalJobs, pendingJobs int
-	if err := a.DB.QueryRow(`SELECT count(*),coalesce(sum(CASE WHEN state='queued' THEN 1 ELSE 0 END),0) FROM jobs WHERE state!='draft'`).Scan(&totalJobs, &pendingJobs); err != nil {
+	if err := a.DB.QueryRow(`SELECT count(*),coalesce(sum(CASE WHEN state IN ('queued','preparing') THEN 1 ELSE 0 END),0) FROM jobs WHERE state!='draft'`).Scan(&totalJobs, &pendingJobs); err != nil {
 		return nil, err
 	}
 	rows, e := a.DB.Query(`SELECT j.id,j.state,j.locale,j.created,count(i.id),sum(CASE WHEN i.state='succeeded' THEN 1 ELSE 0 END),sum(CASE WHEN i.state IN ('failed','stale') THEN 1 ELSE 0 END),sum(CASE WHEN i.state IN ('queued','running') THEN 1 ELSE 0 END),sum(CASE WHEN i.state='running' THEN 1 ELSE 0 END) FROM jobs j LEFT JOIN job_items ji ON ji.job=j.id LEFT JOIN items i ON i.id=ji.item WHERE j.state!='draft' GROUP BY j.id ORDER BY j.created DESC,j.id LIMIT ? OFFSET ?`, p.Size, (p.Page-1)*p.Size)
@@ -648,8 +707,14 @@ func (a *App) Jobs(ctx context.Context, p PageOptions) (any, error) {
 	}
 	e = rows.Err()
 	rows.Close()
+	for _, job := range out {
+		if summary, err := a.libraryStatus(job["id"].(string)); err == nil {
+			job["library"] = summary
+		}
+	}
 	result := paged(out, totalJobs, p).(map[string]any)
 	result["pending_jobs"] = pendingJobs
+	result["recovery_paused"] = warning == recoveryPausedMessage
 	return result, e
 }
 func (a *App) Cancel(ctx context.Context, job string) (any, error) {
@@ -657,7 +722,13 @@ func (a *App) Cancel(ctx context.Context, job string) (any, error) {
 		if _, e := tx.Exec(`UPDATE jobs SET state='cancelled' WHERE id=?`, job); e != nil {
 			return e
 		}
-		_, e := tx.Exec(`UPDATE items SET state='cancelled',owner='' WHERE state IN ('queued','running') AND NOT EXISTS(SELECT 1 FROM job_items ji JOIN jobs j ON j.id=ji.job WHERE ji.item=items.id AND j.state='queued')`)
+		if _, e := tx.Exec(`UPDATE library_plans SET phase='cancelled' WHERE job=? AND phase!='done'`, job); e != nil {
+			return e
+		}
+		if _, e := tx.Exec(`DELETE FROM library_scenes WHERE job=?`, job); e != nil {
+			return e
+		}
+		_, e := tx.Exec(`UPDATE items SET state='cancelled',owner='' WHERE state IN ('queued','running') AND NOT EXISTS(SELECT 1 FROM job_items ji JOIN jobs j ON j.id=ji.job WHERE ji.item=items.id AND j.state IN ('queued','preparing'))`)
 		return e
 	})
 	return map[string]bool{"cancelled": e == nil}, e

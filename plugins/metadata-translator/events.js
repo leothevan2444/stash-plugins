@@ -13,12 +13,12 @@
   }
   function connect(client, gql) {
     const query = gql`subscription MetadataTranslatorJobs { jobsSubscribe { type job { id status description progress } } }`;
-    let stopped = false, subscription, retry, delay = 1000;
+    let stopped = false, subscription, retry, delay = 1000, reconnecting = false;
     function start() {
       if (stopped) return;
       subscription = client.subscribe({ query, fetchPolicy: 'no-cache' }).subscribe({
-        next: result => { delay = 1000; publish(result.data?.jobsSubscribe); },
-        error: () => { if (!stopped) { retry = setTimeout(start, delay); delay = Math.min(delay * 2, 30000); } },
+        next: result => { if (reconnecting) { reconnecting = false; for (const listener of listeners) listener({ type: 'RECONNECTED' }); } delay = 1000; publish(result.data?.jobsSubscribe); },
+        error: () => { if (!stopped) { reconnecting = true; retry = setTimeout(start, delay); delay = Math.min(delay * 2, 30000); } },
       });
     }
     const online = () => { subscription?.unsubscribe(); clearTimeout(retry); start(); for (const listener of listeners) listener({ type: 'RECONNECTED' }); };

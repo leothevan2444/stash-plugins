@@ -917,3 +917,42 @@ func TestForcedRequestsShareActiveWorkAndRefreshCompletedCache(t *testing.T) {
 		t.Fatal("expected fresh model request after cached success", calls.Load())
 	}
 }
+
+func TestCancelTaskKeepsCompletedTranslationAndDiscardsInflightResult(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	a, _, _ := setup(t, func(fields map[string]string, n int) (any, int) {
+		if n == 2 {
+			close(started)
+			<-release
+		}
+		return translated(fields, n)
+	})
+	ctx := context.Background()
+	if _, err := a.Submit(ctx, Submit{IDs: []string{"1"}, Fields: []string{"title"}, Locale: "en"}); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, a)
+	job := submit(t, a, false)
+	var token string
+	a.DB.QueryRow(`SELECT token FROM worker`).Scan(&token)
+	done := make(chan error, 1)
+	go func() { _, err := a.Worker(ctx, token); done <- err }()
+	<-started
+	if _, err := a.Cancel(ctx, job); err != nil {
+		close(release)
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if scalar(t, a, `SELECT count(*) FROM translations WHERE entity='1' AND field='title'`) != 1 {
+		t.Fatal("cancellation removed completed title")
+	}
+	if scalar(t, a, `SELECT count(*) FROM translations WHERE entity='1' AND field='details'`) != 0 {
+		t.Fatal("cancelled in-flight details were saved")
+	}
+	if scalar(t, a, `SELECT count(*) FROM items WHERE state IN ('queued','running')`) != 0 {
+		t.Fatal("cancelled task retained pending fields")
+	}
+}

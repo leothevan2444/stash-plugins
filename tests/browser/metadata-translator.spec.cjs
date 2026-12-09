@@ -10,7 +10,7 @@ async function discardParameterChanges(page) {
 const defaultConfig = { language: 'zh-CN', scene_label: 'id', fields: ['title', 'details'], auto_translate: true, base_url: '', model: '', timeout: 60, concurrency: 2, max_retries: 2, custom_prompt: '', request_parameters: '' };
 async function translator(page, options = {}) {
   await page.addInitScript(() => localStorage.removeItem('metadata-translator.show'));
-  await mockLibrary(page, { reversePlugins: options.reverse, withoutJAV: options.withoutJAV, withTranslator: true });
+  await mockLibrary(page, { reversePlugins: options.reverse, withoutJAV: options.withoutJAV, withTranslator: true, interfaceLanguage: options.interfaceLanguage });
   const calls = [], state = { releaseOperations: {}, config: { ...defaultConfig, ...options.config }, ready: !options.missing, secret: false, deleted: new Set(), preview: null, submitted: false };
   const metadataFor = id => options.sceneMetadata ? options.sceneMetadata[id] : { code: `ABP-${100 + Number(id)}`, title: `Example film ${id}` };
   const sceneRef = id => ({ id: String(id), code: metadataFor(id)?.code || '', title: metadataFor(id)?.title || '' });
@@ -53,6 +53,12 @@ async function translator(page, options = {}) {
     }
     let data;
     switch (args.operation) {
+      case 'library.begin':
+        state.libraryPlan = { plan_id: 'library-plan', phase: options.preparingLibrary ? 'checking' : 'ready', target_locale: args.payload.target_locale, fields: args.payload.fields, total_scenes: 10000, checked_scenes: options.preparingLibrary ? 200 : 10000, enqueued_scenes: 0, missing_scenes: 123, missing_fields: 200, cached_fields: 19000, active_fields: 20, empty_fields: 780, error: '' };
+        data = { plan: state.libraryPlan, dispatch_error: '' }; break;
+      case 'library.get': data = state.libraryPlan; break;
+      case 'library.cancel': if (state.libraryPlan) state.libraryPlan.phase = 'cancelled'; data = { cancelled: true }; break;
+      case 'library.confirm': state.submitted = true; data = { job_id: 'library-plan' }; break;
       case 'runtime.status': data = state.runtimeEntries.filter(entry => args.payload.tokens.includes(entry.token)); break;
       case 'settings.get': data = { config: state.config, key_configured: state.secret }; if (options.deferSettingsRead) await new Promise(resolve => { state.releaseSettingsRead = resolve; }); break;
       case 'settings.update': if (options.deferSettings) await new Promise(resolve => { state.releaseSettings = resolve; }); if (options.rejectSettings) { await route.fulfill({ json: { data: { runPluginOperation: { version: 1, ok: false, error: { message: 'Unable to save settings.' } } } } }); return; } state.config = args.payload.config; if (Object.hasOwn(args.payload, 'api_key')) state.secret = !!args.payload.api_key; data = { config: state.config, key_configured: state.secret }; break;
@@ -69,7 +75,7 @@ async function translator(page, options = {}) {
         const pending_keys = pending ? (args.payload.ids || []).flatMap(id => (args.payload.fields || ['title','details']).map(field => ({ entity_id: String(id), field, source_hash: hash(scenes.find(scene => scene.id === String(id))?.[field] || ''), target_locale: args.payload.target_locale }))) : [];
         data = options.operationResults?.[args.operation] || { job_id: 'job-1', pending_keys }; break;
       }
-      case 'jobs.list': data = options.jobs || (state.submitted ? [{ id: 'job-1', state: 'succeeded', target_locale: 'zh-Hans', created: Date.now(), total: 2, done: 2, failed: 0, pending: 0 }] : []); data = { items: data, total: data.length, pending_jobs: options.pendingJobs ?? data.filter(job => job.pending > 0 && job.state !== 'cancelled').length, page: 1, page_size: 50 }; break;
+      case 'jobs.list': data = options.jobs || (state.submitted ? [{ id: 'job-1', state: 'succeeded', target_locale: 'zh-Hans', created: Date.now(), total: 2, done: 2, failed: 0, pending: 0 }] : []); data = { items: data, total: data.length, recovery_paused: !!options.recoveryPaused, pending_jobs: options.pendingJobs ?? data.filter(job => job.pending > 0 && job.state !== 'cancelled').length, page: 1, page_size: 50 }; break;
       case 'jobs.get': data = options.taskItems || [{ entity_id: '1', field: 'title', state: 'failed', attempts: 3, error: 'provider_http: Translation service returned HTTP 429.' }]; data = data.map(item => ({ ...item, scene_label: sceneLabel(item.entity_id), scene_ref: sceneRef(item.entity_id) })); break;
       case 'translations.cleanup_preview': data = { plan_id: 'cleanup-1', count: 2 }; break;
       case 'translations.list': {
@@ -1711,4 +1717,112 @@ test('manager mounts without native settings and survives disable and re-enable'
   expect(state.config.fields).toEqual(['details']);
   expect(calls.some(call => /^(settings\.update|translations\.(delete|cleanup))/.test(call.operation))).toBe(false);
   expect(errors).toEqual([]);
+});
+
+
+test('whole-library task entry previews incremental scope and requires confirmation', async ({ page }) => {
+  const { calls } = await translator(page, { config: { auto_translate: false, fields: ['details'] } });
+  await page.goto('/settings?tab=tasks');
+  await expect(page.getByRole('button', { name: 'Resume translation queue', exact: true })).toBeVisible();
+  await expect(page.getByText(/Submitted translations normally continue automatically/)).toBeVisible();
+  const button = page.getByRole('button', { name: 'Complete library translations…', exact: true });
+  await expect(button).toBeVisible(); await button.click();
+  const dialog = page.getByRole('dialog', { name: 'Complete library translations', exact: true });
+  await expect(dialog).toBeVisible(); await expect(dialog).toContainText('10000');
+  await expect(dialog).toContainText('Scenes needing translation'); await expect(dialog).not.toContainText('Cached fields'); await expect(dialog).not.toContainText('Active fields');
+  expect(calls.find(call => call.operation === 'library.begin').payload).toEqual({ target_locale: 'zh-Hans', fields: ['details'] });
+  expect(calls.filter(call => call.operation === 'library.confirm')).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Start translation', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(calls.find(call => call.operation === 'library.confirm').payload).toEqual({ plan_id: 'library-plan' });
+  expect(calls.filter(call => call.operation === 'library.cancel')).toHaveLength(0);
+});
+
+test('whole-library preparation follows task events and cancellation never confirms', async ({ page }) => {
+  const { calls, state } = await translator(page, { config: { auto_translate: false }, preparingLibrary: true });
+  await page.goto('/settings?tab=plugins');
+  await page.locator('.mt-page').getByRole('button', { name: 'Complete library translations…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Complete library translations', exact: true });
+  await expect(dialog.getByRole('status')).toContainText('Checking your library');
+  await expect(dialog.getByRole('button', { name: 'Start translation', exact: true })).toBeDisabled();
+  const reads = () => calls.filter(call => call.operation === 'library.get').length;
+  const initial = reads(); await page.waitForTimeout(600); expect(reads()).toBe(initial);
+  state.libraryPlan = { ...state.libraryPlan, phase: 'ready', checked_scenes: 10000 };
+  state.emitTask('FINISHED');
+  await expect(dialog.getByRole('button', { name: 'Start translation', exact: true })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => calls.some(call => call.operation === 'library.cancel')).toBe(true);
+  expect(calls.filter(call => call.operation === 'library.confirm')).toHaveLength(0);
+});
+
+test('closing a pending whole-library preview disposes its late plan and can reopen', async ({ page }) => {
+  const { calls, state } = await translator(page, { config: { auto_translate: false }, deferOperations: ['library.begin'] });
+  await page.goto('/settings?tab=tasks');
+  const button = page.getByRole('button', { name: 'Complete library translations…', exact: true }); await button.click();
+  const dialog = page.getByRole('dialog', { name: 'Complete library translations', exact: true });
+  await expect.poll(() => typeof state.releaseOperations['library.begin']).toBe('function');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(button).toBeEnabled(); state.releaseOperations['library.begin']();
+  await expect.poll(() => calls.some(call => call.operation === 'library.cancel')).toBe(true);
+  await expect(dialog).toHaveCount(0); expect(calls.filter(call => call.operation === 'library.confirm')).toHaveLength(0);
+});
+
+test('queue recovery runs on entry and worker failure without creating translation scopes', async ({ page }) => {
+  const { calls, state } = await translator(page, { config: { auto_translate: false } });
+  await page.goto('/settings?tab=plugins');
+  await expect.poll(() => calls.filter(call => call.operation === 'resume').length).toBeGreaterThan(0);
+  const before = calls.filter(call => call.operation === 'resume').length;
+  state.emitTask('FAILED');
+  await expect.poll(() => calls.filter(call => call.operation === 'resume').length).toBeGreaterThan(before);
+  expect(calls.some(call => ['jobs.submit','library.begin','translations.retranslate'].includes(call.operation))).toBe(false);
+});
+
+test('whole-library dialog fits a narrow viewport and reports preparation in task history', async ({ page }) => {
+  const { calls } = await translator(page, { config: { auto_translate: false }, jobs: [{ id: 'library-task', state: 'preparing', target_locale: 'en', created: Date.now(), total: 0, done: 0, failed: 0, pending: 0, library: { enqueued_scenes: 200, total_scenes: 10000, error: '' } }] });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/settings?tab=plugins');
+  const manager = page.locator('.mt-page'), row = manager.locator('.mt-job');
+  await expect(row).toContainText('Preparing'); await expect(row).toContainText('200/10000');
+  await expect(row.getByRole('button', { name: 'Cancel task', exact: true })).toBeEnabled();
+  await manager.getByRole('button', { name: 'Complete library translations…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Complete library translations', exact: true });
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(calls.some(call => call.operation === 'library.confirm')).toBe(false);
+});
+
+test('queue recovery pause stays visible in task history without automatic resubmission', async ({ page }) => {
+ const {calls}=await translator(page,{config:{auto_translate:false},recoveryPaused:true});
+ await page.goto('/settings?tab=plugins');
+ const alert=page.locator('.mt-page').getByRole('alert');
+ await expect(alert).toContainText('Automatic recovery paused');
+ await expect(alert).toContainText('Settings → Tasks');
+ expect(calls.some(call=>call.operation==='jobs.submit')).toBe(false);
+});
+
+test('whole-library action shares the task pagination footer without the queue hint', async ({ page }) => {
+ await translator(page,{config:{auto_translate:false}});
+ await page.setViewportSize({width:390,height:844});await page.goto('/settings?tab=plugins');
+ const manager=page.locator('.mt-page'), footer=manager.locator('.mt-pagination');
+ await expect(footer.getByRole('button',{name:'Complete library translations…',exact:true})).toBeVisible();
+ await expect(manager.getByText(/Translation uses the Stash task queue/)).toHaveCount(0);
+ expect(await manager.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
+});
+
+test('native recovery setting follows Chinese interface language and retains task identity', async ({ page }) => {
+ await translator(page,{config:{auto_translate:false},interfaceLanguage:'zh-CN'});
+ let submitted;
+ await page.route('**/graphql',async route=>{
+  const body=route.request().postDataJSON();
+  if(!body.query.includes('runPluginTask'))return route.fallback();
+  submitted=body.variables;await route.fulfill({json:{data:{runPluginTask:'synthetic-recovery'}}});
+ });
+ await page.goto('/settings?tab=tasks');
+ const button=page.getByRole('button',{name:'恢复翻译队列',exact:true});
+ await expect(button).toBeVisible();await expect(page.getByText(/已提交的翻译通常会自动继续/)).toBeVisible();
+ await expect(page.getByRole('button',{name:'补全媒体库译文…',exact:true})).toBeVisible();
+ await button.click();await expect.poll(()=>JSON.stringify(submitted)).toContain('Resume translation queue');
 });

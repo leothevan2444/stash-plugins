@@ -23,6 +23,12 @@ Backend integration covers authenticated source reads, native queue/WebSocket pr
 
 The first v0.31.1 run exposed a test locator that matched both connection feedback and a loading spinner. The locator was narrowed to the live feedback region, followed by a successful complete v0.31.1 rerun and ten affected connection/model cases on v0.32.0. No retries were added and no product assertions were removed.
 
+### Metadata Translator v0.4.0 follow-up
+
+The v0.4.0 working tree passed the complete 110-case browser suite on both v0.31.1 and v0.32.0. After final recovery changes, six focused cases passed on each target, including the new mobile dialog and persistent recovery-pause message. The routine four-test smoke selection remains unchanged.
+
+Real-Stash integration passed on both targets with confirmed whole-library incremental translation, cache/active-work reuse, preview cancellation, restart persistence and interruption recovery. Fault injection confirmed that Raw Plugin errors can still finish the native job; a surviving matching worker lease is therefore reconciled independently of the native success label. Backend regressions cover a 10,001-scene checkpointed scope, schema upgrades, cancellation ownership, persisted three-attempt recovery limits and manual reset. All provider traffic in these checks used synthetic metadata and local mock services.
+
 ## Capability checks
 
 Each plugin owns its own small `compatibility.js` module and feature registry. Neither plugin depends on the other's runtime or global namespace. Keep feature state in memory for the page session; do not change Stash settings, translation storage or plugin enablement automatically.

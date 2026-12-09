@@ -235,8 +235,47 @@ func (a *App) Handle(ctx context.Context, r Request) (any, error) {
 			return nil, e
 		}
 		return a.RuntimeStatus(ctx, p.Tokens)
+	case "library.begin":
+		p, e := decode[Submit](r.Payload)
+		if e != nil {
+			return nil, e
+		}
+		return a.LibraryBegin(ctx, p)
+	case "library.get", "library.confirm", "library.cancel":
+		p, e := decode[struct {
+			ID string `json:"plan_id"`
+		}](r.Payload)
+		if e != nil {
+			return nil, e
+		}
+		switch r.Operation {
+		case "library.get":
+			return a.LibraryGet(ctx, p.ID)
+		case "library.confirm":
+			return a.LibraryConfirm(ctx, p.ID)
+		default:
+			return a.LibraryCancel(ctx, p.ID)
+		}
 	case "resume":
-		return map[string]string{"dispatch_error": a.Kick(ctx)}, nil
+		var p struct {
+			Automatic bool `json:"automatic"`
+		}
+		if len(r.Payload) > 0 {
+			parsed, err := decode[struct {
+				Automatic bool `json:"automatic"`
+			}](r.Payload)
+			if err != nil {
+				return nil, err
+			}
+			p = parsed
+		}
+		if !p.Automatic {
+			if err := a.resetRecovery(); err != nil {
+				return nil, err
+			}
+		}
+		warning := a.Kick(ctx)
+		return map[string]any{"dispatch_error": warning, "recovery_paused": warning == recoveryPausedMessage}, nil
 	case "settings.get":
 		a.Kick(ctx)
 		return a.Settings()

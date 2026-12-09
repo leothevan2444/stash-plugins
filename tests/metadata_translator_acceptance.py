@@ -90,7 +90,7 @@ def run(image):
                 assert result['ok'], result
                 return result['data']
 
-            manual = gql('mutation{runPluginTask(plugin_id:"metadata-translator",task_name:"Translate pending items") }')['runPluginTask']
+            manual = gql('mutation{runPluginTask(plugin_id:"metadata-translator",task_name:"Resume translation queue") }')['runPluginTask']
             for _ in range(60):
                 task = gql('query($id:ID!){findJob(input:{id:$id}){status error}}', {'id': manual})['findJob']
                 if task and task['status'] == 'FINISHED':
@@ -173,7 +173,53 @@ def run(image):
                 raise TimeoutError('Interrupted work did not recover')
             assert all(item['attempts'] == 2 for item in fields), fields
             assert len(calls) == 3, calls
-            print('Real Stash Raw Plugin integration passed: native queue and WebSocket progress events, authenticated source reads, provider, cache, originals, restart persistence, and interrupted-request recovery.')
+            # The all-library workflow must enumerate through the real Stash filter
+            # API, prepare without provider calls, then incrementally enqueue on confirmation.
+            third = gql('mutation($input:SceneCreateInput!){sceneCreate(input:$input){id}}', {'input': {'title': 'Synthetic incremental TEST-003'}})['sceneCreate']
+            before = len(calls)
+            plan = operation('library.begin', {'target_locale': 'en', 'fields': ['title', 'details']})['plan']
+            for _ in range(100):
+                plan = operation('library.get', {'plan_id': plan['plan_id']})
+                assert plan['phase'] not in ('failed', 'expired', 'cancelled'), plan
+                if plan['phase'] == 'ready':
+                    break
+                time.sleep(.2)
+            else:
+                raise TimeoutError('Whole-library preparation did not finish')
+            assert plan['total_scenes'] == 3 and plan['missing_fields'] == 1 and plan['cached_fields'] == 4 and plan['empty_fields'] == 1, plan
+            assert len(calls) == before, 'Preview sent a provider request'
+            receipt = operation('library.confirm', {'plan_id': plan['plan_id']})
+            assert operation('library.confirm', {'plan_id': plan['plan_id']})['job_id'] == receipt['job_id']
+            for _ in range(100):
+                fields = operation('jobs.get', {'id': receipt['job_id']})
+                if len(fields) == 1 and fields[0]['state'] == 'succeeded':
+                    break
+                time.sleep(.2)
+            else:
+                raise TimeoutError('Confirmed whole-library work did not complete')
+            assert fields[0]['entity_id'] == third['id'] and fields[0]['field'] == 'title', fields
+            assert len(calls) == before + 1, calls
+            cancelled = operation('library.begin', {'target_locale': 'en', 'fields': ['title']})['plan']
+            operation('library.cancel', {'plan_id': cancelled['plan_id']})
+            assert operation('library.get', {'plan_id': cancelled['plan_id']})['phase'] == 'cancelled'
+            assert len(calls) == before + 1
+            failed_native = gql('mutation($args:Map!){runPluginTask(plugin_id:"metadata-translator",task_name:"Resume translation queue",description:"Metadata Translator ffffffffffffffffffffffffffffffff",args_map:$args)}', {'args': {'version': 1, 'operation': 'worker', 'payload': {'token': []}}})['runPluginTask']
+            for _ in range(100):
+                failed_status = gql('query($id:ID!){findJob(input:{id:$id}){status}}', {'id': failed_native})['findJob']
+                if failed_status and failed_status['status'] in ('FAILED', 'FINISHED'):
+                    break
+                time.sleep(.05)
+            else:
+                raise TimeoutError('Fatal worker did not reach a native terminal status')
+            with sqlite3.connect(state / 'plugin-data/metadata-translator/translations.sqlite') as db:
+                assert db.execute('SELECT count(*) FROM worker').fetchone()[0] == 0
+                db.execute("INSERT INTO worker VALUES(1,?,?,?,'running')", ('f' * 32, str(failed_native), int(time.time() * 1000) + 120000))
+            operation('resume', {'automatic': True})
+            with sqlite3.connect(state / 'plugin-data/metadata-translator/translations.sqlite') as db:
+                assert db.execute("SELECT value FROM meta WHERE key='worker_interruptions'").fetchone()[0] == '1'
+                assert db.execute('SELECT count(*) FROM worker').fetchone()[0] == 0
+            assert len(calls) == before + 1
+            print('Real Stash Raw Plugin integration passed: native queue and WebSocket progress events, authenticated source reads, provider, cache, originals, restart persistence, interrupted-request recovery, confirmed whole-library incremental translation, and terminal native status for fatal worker errors.')
         except Exception as error:
             if isinstance(error, subprocess.CalledProcessError):
                 print(f'Subprocess failed (exit {error.returncode}):\n{error.stderr or error.stdout or str(error)}', flush=True)

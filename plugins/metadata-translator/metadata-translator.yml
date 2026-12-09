@@ -1,14 +1,14 @@
 name: Metadata Translator
 description: Translate scene titles and details without modifying original metadata.
-version: "0.3.2"
+version: "0.4.0"
 url: https://github.com/leothevan2444/stash-plugins/tree/main/plugins/metadata-translator
 interface: raw
 exec:
   - sh
   - '{pluginDir}/backend.sh'
 tasks:
-  - name: Translate pending items
-    description: Process a bounded batch from the persistent translation queue.
+  - name: Resume translation queue
+    description: Submitted work normally continues automatically. Use this recovery action only when pending translation work is no longer progressing. After repeated worker interruptions, check Stash logs before using it to reset the automatic recovery pause. It does not scan the library, overwrite cached translations or retry terminal failures; retry failed fields from task details.
     defaultArgs:
       version: 1
       operation: resume
@@ -16,10 +16,12 @@ ui:
   javascript:
     - locale.js
     - events.js
+    - recovery.js
     - store.js
     - revision.js
     - presentation.js
     - sync.js
+    - library-actions.js
     - queue-presentation.js
     - model-settings.js
     - request-parameters.js

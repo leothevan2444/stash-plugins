@@ -45,15 +45,16 @@ func Open(dir string, host Host) (*App, error) {
 		db.Close()
 		return nil, err
 	}
-	if schemaVersion > 1 {
+	if schemaVersion > 2 {
 		db.Close()
 		return nil, fail("unsupported_database", "This Metadata Translator database was created by a newer plugin version.")
 	}
 	a := &App{DB: db, Dir: dir, Host: host}
-	if schemaVersion == 1 {
+	if schemaVersion == 2 {
 		return a, nil
 	}
-	_, err = db.Exec(`
+	if schemaVersion == 0 {
+		_, err = db.Exec(`
  CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS sources(entity TEXT,field TEXT,hash TEXT,text TEXT NOT NULL,locale TEXT NOT NULL DEFAULT 'und',updated INTEGER,PRIMARY KEY(entity,field,hash));
  CREATE TABLE IF NOT EXISTS epochs(entity TEXT,field TEXT,hash TEXT,locale TEXT,generation INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(entity,field,hash,locale));
@@ -67,6 +68,19 @@ func Open(dir string, host Host) (*App, error) {
  CREATE INDEX IF NOT EXISTS job_items_item ON job_items(item);
  CREATE INDEX IF NOT EXISTS jobs_created ON jobs(state,created);
  PRAGMA user_version=1;`)
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	err = a.transaction(context.Background(), func(tx *sql.Tx) error {
+		_, e := tx.Exec(`CREATE TABLE IF NOT EXISTS library_plans(job TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,phase TEXT NOT NULL,upper_id TEXT NOT NULL,cursor TEXT NOT NULL DEFAULT '0',total INTEGER NOT NULL DEFAULT 0,checked INTEGER NOT NULL DEFAULT 0,enqueued INTEGER NOT NULL DEFAULT 0,missing_scenes INTEGER NOT NULL DEFAULT 0,missing_fields INTEGER NOT NULL DEFAULT 0,cached_fields INTEGER NOT NULL DEFAULT 0,active_fields INTEGER NOT NULL DEFAULT 0,empty_fields INTEGER NOT NULL DEFAULT 0,error TEXT NOT NULL DEFAULT '');
+ CREATE TABLE IF NOT EXISTS library_scenes(job TEXT REFERENCES library_plans(job) ON DELETE CASCADE,entity TEXT,checked INTEGER NOT NULL DEFAULT 0,enqueued INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(job,entity));
+ CREATE INDEX IF NOT EXISTS library_scenes_check ON library_scenes(job,checked,length(entity),entity);
+ CREATE INDEX IF NOT EXISTS library_scenes_enqueue ON library_scenes(job,enqueued,length(entity),entity);
+ PRAGMA user_version=2;`)
+		return e
+	})
 	if err != nil {
 		db.Close()
 		return nil, err

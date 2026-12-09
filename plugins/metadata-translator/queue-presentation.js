@@ -59,13 +59,14 @@
       return h(React.Fragment, null, ...rows.flatMap(row => {
         const data = snapshot[row.token], running = row.state === 'running' || row.state === 'stopping';
         const scenes = running && data?.state === 'running' ? data.scenes || [] : [];
+        const prep = running && data?.state === 'running' ? data?.preparation : null;
         const detail = scenes.length ? scenes.map(scene => {
           const ref = scene.scene_ref || { id: scene.entity_id }, title = [ref.code, ref.title].filter(Boolean).join(' · ') || ref.id;
           const hint = `ID: ${ref.id}\n${t('Studio code', '工作室代码')}: ${ref.code || '—'}\n${t('Title', '标题')}: ${ref.title || '—'}`;
           return h('div', { className: 'job-subtask', key: `${scene.entity_id}:${scene.target_locale}` },
             h(Link, { to: `/scenes/${encodeURIComponent(ref.id)}`, title: hint }, title),
             h('span', { className: 'text-muted ml-2' }, scene.target_locale));
-        }) : running ? h('div', { className: 'job-subtask text-muted' }, data?.error ? t('Could not read translation progress.', '无法读取翻译进度。') : t('Preparing or waiting to retry…', '正在准备或等待重试…')) : null;
+        }) : running ? h('div', { className: 'job-subtask text-muted' }, prep ? t(`Whole-library ${prep.phase === 'enqueuing' ? 'queue preparation' : 'preview preparation'}: ${prep.phase === 'enqueuing' ? prep.enqueued_scenes : prep.checked_scenes}/${prep.total_scenes}`, `全库${prep.phase === 'enqueuing' ? '入队' : '预览'}准备：${prep.phase === 'enqueuing' ? prep.enqueued_scenes : prep.checked_scenes}/${prep.total_scenes}`) : data?.error ? t('Could not read translation progress.', '无法读取翻译进度。') : t('Preparing or waiting to retry…', '正在准备或等待重试…')) : null;
         return [api.ReactDOM.createPortal('Metadata Translator', row.label, `${row.token}-label`), api.ReactDOM.createPortal(detail, row.details, `${row.token}-details`)];
       }));
     };

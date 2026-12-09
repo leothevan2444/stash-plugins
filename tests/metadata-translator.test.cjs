@@ -289,3 +289,47 @@ test('parameter summary counts every non-root node exactly once', () => {
   assert.deepEqual(parameterCounts('{"seed":9007199254740993}'), {topLevel:1,total:1});
   assert.throws(() => parameterCounts('[]'));
 });
+
+const createRecovery = require('../plugins/metadata-translator/recovery.js');
+function recoveryEnvironment() {
+  const window = new EventTarget(), document = new EventTarget(), timers = new Map(); let next = 0;
+  document.hidden = false;
+  const environment = { document, setTimeout(fn, delay) { const id=++next; timers.set(id,{fn,delay}); return id; }, clearTimeout(id) { timers.delete(id); }, addEventListener:window.addEventListener.bind(window), removeEventListener:window.removeEventListener.bind(window) };
+  return { window, document, timers, environment, async tick() { const entry=[...timers][0]; if(entry){timers.delete(entry[0]);await entry[1].fn();}await new Promise(resolve=>setImmediate(resolve)); } };
+}
+test('queue recovery is shared, event driven and disposed', async () => {
+  const env=recoveryEnvironment(), listeners=new Set();let calls=0;
+  const controller=createRecovery(async op=>{assert.equal(op,'resume');calls++;return {};},{subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);}},env.environment);
+  const a=controller.start(), b=controller.start();await env.tick();assert.equal(calls,1);assert.equal(listeners.size,1);
+  for(const fn of listeners)fn({job:{status:'RUNNING'}});await env.tick();assert.equal(calls,1);
+  for(let i=0;i<5;i++){for(const fn of listeners)fn({job:{status:'FAILED'}});await env.tick();}
+  assert.equal(calls,6,'terminal events should reconcile through the backend recovery guard');
+  env.document.hidden=true;env.window.dispatchEvent(new Event('focus'));await env.tick();assert.equal(calls,6);
+  env.document.hidden=false;env.document.dispatchEvent(new Event('visibilitychange'));await env.tick();assert.equal(calls,7);
+  a();assert.equal(listeners.size,1);b();assert.equal(listeners.size,0);assert.equal(env.timers.size,0);
+  env.window.dispatchEvent(new Event('online'));await env.tick();assert.equal(calls,7);
+});
+test('queue recovery retries temporary dispatch failures but stops after its budget', async () => {
+  const env=recoveryEnvironment();let calls=0;
+  const controller=createRecovery(async()=>{calls++;throw Object.assign(new Error('offline'),{retryable:true});},{subscribe(){return()=>{};}},env.environment);
+  const release=controller.start();for(let i=0;i<8;i++)await env.tick();assert.equal(calls,6);assert.equal(env.timers.size,0);
+  release();
+  const permanent=createRecovery(async()=>{calls++;throw Object.assign(new Error('unsupported backend'),{retryable:false});},{subscribe(){return()=>{};}},env.environment);
+  const stop=permanent.start();await env.tick();assert.equal(calls,7);assert.equal(env.timers.size,0);stop();
+});
+
+test('native completion checks a failed follow-up dispatch without recurring polling', async () => {
+  const env=recoveryEnvironment(), listeners=new Set();let calls=0;
+  const controller=createRecovery(async()=>{calls++;return calls===2?{dispatch_error:'Cannot schedule'}:{};},{subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);}},env.environment);
+  const release=controller.start();await env.tick();assert.equal(calls,1);
+  for(const fn of listeners)fn({job:{status:'FINISHED'}});
+  await env.tick();assert.equal(calls,2);assert.equal([...env.timers.values()][0].delay,1000);
+  await env.tick();assert.equal(calls,3);assert.equal(env.timers.size,0);
+  release();
+});
+
+test('persisted recovery pause is respected without retry timers', async () => {
+ const env=recoveryEnvironment();let calls=0;
+ const controller=createRecovery(async(op,payload)=>{assert.equal(op,'resume');assert.deepEqual(payload,{automatic:true});calls++;return {dispatch_error:'paused',recovery_paused:true};},{subscribe(){return()=>{}}},env.environment);
+ const release=controller.start();await env.tick();assert.equal(calls,1);assert.equal(env.timers.size,0);release();
+});

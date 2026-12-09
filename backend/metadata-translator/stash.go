@@ -122,7 +122,7 @@ func (s *Stash) Schedule(ctx context.Context, token string) (string, error) {
 	var out struct {
 		ID string `json:"runPluginTask"`
 	}
-	err := s.query(ctx, `mutation($args:Map!,$description:String!){runPluginTask(plugin_id:"metadata-translator",task_name:"Translate pending items",description:$description,args_map:$args)}`, map[string]any{"description": "Metadata Translator " + token, "args": map[string]any{"version": 1, "operation": "worker", "payload": map[string]any{"token": token}}}, &out)
+	err := s.query(ctx, `mutation($args:Map!,$description:String!){runPluginTask(plugin_id:"metadata-translator",task_name:"Resume translation queue",description:$description,args_map:$args)}`, map[string]any{"description": "Metadata Translator " + token, "args": map[string]any{"version": 1, "operation": "worker", "payload": map[string]any{"token": token}}}, &out)
 	return out.ID, err
 }
 func (s *Stash) Job(ctx context.Context, id string) (string, string, error) {
@@ -176,4 +176,39 @@ func (s *Stash) SceneLabels(ctx context.Context, ids []string) ([]Scene, error) 
 	}
 	raw, _ := json.Marshal(map[string]any{"scene_filter": filter})
 	return s.queryScenes(ctx, nil, raw, "id code title")
+}
+
+// LibraryMaxID and LibraryPage use a numeric ID cursor rather than offset pages.
+// A captured upper bound excludes later additions; deletions cannot shift pages.
+func (s *Stash) LibraryMaxID(ctx context.Context) (string, error) {
+	var out struct {
+		FindScenes struct {
+			Scenes []Scene `json:"scenes"`
+		} `json:"findScenes"`
+	}
+	err := s.query(ctx, `{findScenes(filter:{per_page:1,sort:"id",direction:DESC}){scenes{id}}}`, nil, &out)
+	if err != nil {
+		return "", err
+	}
+	if len(out.FindScenes.Scenes) == 0 {
+		return "0", nil
+	}
+	return out.FindScenes.Scenes[0].ID, nil
+}
+func (s *Stash) LibraryPage(ctx context.Context, after, upper string, limit int) ([]Scene, error) {
+	lo, e := strconv.Atoi(after)
+	if e != nil {
+		return nil, fail("invalid_cursor", "Invalid library cursor.")
+	}
+	hi, e := strconv.Atoi(upper)
+	if e != nil {
+		return nil, e
+	}
+	var out struct {
+		FindScenes struct {
+			Scenes []Scene `json:"scenes"`
+		} `json:"findScenes"`
+	}
+	err := s.query(ctx, `query($filter:FindFilterType,$scene_filter:SceneFilterType){findScenes(filter:$filter,scene_filter:$scene_filter){scenes{id}}}`, map[string]any{"filter": map[string]any{"per_page": limit, "page": 1, "sort": "id", "direction": "ASC"}, "scene_filter": map[string]any{"id": map[string]any{"value": lo, "modifier": "GREATER_THAN"}, "NOT": map[string]any{"id": map[string]any{"value": hi, "modifier": "GREATER_THAN"}}}}, &out)
+	return out.FindScenes.Scenes, err
 }

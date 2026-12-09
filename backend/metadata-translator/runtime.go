@@ -47,6 +47,14 @@ func (a *App) RuntimeStatus(ctx context.Context, tokens []string) (any, error) {
 		if len(scenes) > 0 {
 			a.attachSceneLabels(ctx, scenes, false)
 		}
+		if entry["state"] == "running" {
+			var planID string
+			if a.DB.QueryRow(`SELECT p.job FROM library_plans p JOIN jobs j ON j.id=p.job WHERE p.phase IN ('enumerating','checking','enqueuing') AND (j.state='preparing' OR (j.state='draft' AND j.expires>?)) ORDER BY j.created,p.job LIMIT 1`, now()).Scan(&planID) == nil {
+				if plan, e := a.libraryStatus(planID); e == nil {
+					entry["preparation"] = plan
+				}
+			}
+		}
 		entry["scenes"] = scenes
 		out = append(out, entry)
 	}

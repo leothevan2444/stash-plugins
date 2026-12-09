@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Add confirmed whole-library incremental translation from native Tasks and the plugin manager, with paged preparation, persistent checkpoints and shared active work.
+- Skip valid cached and empty fields, revalidate before enqueueing, and preserve existing translations and historical failures.
+- Resume submitted work on Web UI entry, navigation, visibility, reconnection and recoverable dispatch failures, with bounded retries and no status polling.
+- Rename the manual recovery task to Resume translation queue and explain its limited scope.
+- Localize recovery controls and place Complete library translations beside task pagination, with a concise confirmation dialog and cancellation that preserves completed translations.
+- Upgrade existing databases without discarding settings or translations; retain existing concurrency and bounded queue batches.
+
 ## 0.3.2
 
 - Remove the unused native configuration placeholder so disabled installations no longer show a misleading input.

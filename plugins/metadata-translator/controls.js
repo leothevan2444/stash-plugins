@@ -8,6 +8,7 @@
   const { Button, ButtonGroup, Nav, Tab, Form, Badge, Alert, Modal } = api.libraries.Bootstrap;
   const { Icon } = api.components;
   const icons = api.libraries.FontAwesomeSolid;
+  const LibraryActions = context.helpers.createLibraryActions(context);
   const ModelSetting = context.helpers.createModelSetting(context);
   const ParameterSetting = context.helpers.createParameterSetting(context);
   const useAutoSync = context.helpers.createAutoSync(React, context.events);
@@ -39,13 +40,16 @@
   const { TaskDialog, CleanupDialog, DeleteTranslationDialog } = context.helpers.createManagementDialogs({ ...context, ErrorNotice, useAutoSync });
   function TaskEventsBridge() {
     const { Apollo } = api.libraries, client = Apollo.useApolloClient();
-    React.useEffect(() => context.events.connect(client, Apollo.gql), [client]);
+    React.useEffect(() => {
+      const disconnect = context.events.connect(client, Apollo.gql), release = context.recovery.start();
+      return () => { release(); disconnect(); };
+    }, [client]);
     return null;
   }
   function Toolbar() {
     useRevision(); const t = useText(), intl = api.libraries.Intl.useIntl();
     const location = api.libraries.ReactRouterDOM.useLocation();
-    React.useEffect(() => { store.enterView(location.key || `${location.pathname}${location.search}`); }, [location.key, location.pathname, location.search]);
+    React.useEffect(() => { store.enterView(location.key || `${location.pathname}${location.search}`); context.recovery.request(); }, [location.key, location.pathname, location.search]);
     React.useEffect(() => { store.setUILocale(intl.locale); void store.ensure(); }, [intl.locale]);
     const pending = store.pendingFields();
     const label = t(`Display: ${store.state.show ? 'translation' : 'original'} (${store.target()}). Switch to ${store.state.show ? 'original' : 'translation'}.`, `当前显示：${store.state.show ? '译文' : '原文'}（${store.target()}）。点击切换为${store.state.show ? '原文' : '译文'}。`);
@@ -268,6 +272,7 @@
     const panel = React.useRef(null);
     const [detailsJob, setDetailsJob] = React.useState(null), [cleanupOpen, setCleanupOpen] = React.useState(false), [deleteEntry, setDeleteEntry] = React.useState(null), [tab, setTab] = React.useState('jobs');
     const [operationError, setOperationError] = React.useState(null), operationVersion = React.useRef(0);
+    const [recoveryPaused, setRecoveryPaused] = React.useState(false);
     const [loaded, setLoaded] = React.useState(false), [syncError, setSyncError] = React.useState('');
     React.useLayoutEffect(() => { if (panel.current) panel.current.scrollTop = 0; }, [tab]);
     const [page, setPage] = React.useState(1), [totals, setTotals] = React.useState({ jobs: 0, translations: 0 });
@@ -278,7 +283,7 @@
       const requestedTab = tab;
       const [j, tr] = await Promise.all([rpc('jobs.list', { page: nextPage, page_size: 50 }), rpc('translations.list', { ...scope, page: nextPage, page_size: 50 })]);
       if (requestedTab === view.current.tab && JSON.stringify(scope) === JSON.stringify(view.current.filters)) {
-        setLoaded(true); setJobs(j.items); setPendingJobs(pendingCount(j)); setTranslations(tr.items); setTotals({ jobs: j.total, translations: tr.total }); setPage(nextPage); setSyncError('');
+        setRecoveryPaused(!!j.recovery_paused); setLoaded(true); setJobs(j.items); setPendingJobs(pendingCount(j)); setTranslations(tr.items); setTotals({ jobs: j.total, translations: tr.total }); setPage(nextPage); setSyncError('');
       }
       return j.items;
     }
@@ -288,7 +293,7 @@
       load: () => Promise.all([rpc('jobs.list', { page, page_size: 50 }), rpc('translations.list', { ...activeFilters, page, page_size: 50 })]),
       apply: ([j, tr]) => {
         const finished = pendingCount(j) < pendingJobs || jobs.some(job => job.pending > 0 && j.items.some(next => next.id === job.id && next.pending === 0));
-        setLoaded(true); setJobs(j.items); setPendingJobs(pendingCount(j)); setTranslations(tr.items); setTotals({ jobs: j.total, translations: tr.total }); setSyncError('');
+        setRecoveryPaused(!!j.recovery_paused); setLoaded(true); setJobs(j.items); setPendingJobs(pendingCount(j)); setTranslations(tr.items); setTotals({ jobs: j.total, translations: tr.total }); setSyncError('');
         if (finished) store.invalidate();
       },
       onError: error => setSyncError({ tab, message: error.message }),
@@ -308,6 +313,7 @@
     const fieldName = field => field === 'title' ? t('Title', '标题') : t('Details', '简介');
     function status(value) {
       const states = {
+        preparing: [t('Preparing', '准备中'), 'info'],
         queued: [t('Queued', '排队中'), 'secondary'], running: [t('Running', '执行中'), 'info'],
         succeeded: [t('Completed', '已完成'), 'success'], failed: [t('Failed', '失败'), 'danger'],
         cancelled: [t('Cancelled', '已取消'), 'secondary'], stale: [t('Source changed', '原文已变更'), 'warning'],
@@ -332,16 +338,16 @@
         tab !== 'settings' && (syncError?.tab === tab || (operationError?.tab === tab && operationError.key === 'list')) ? h('div', { className: 'mt-feedback' }, h(ErrorNotice, { message: syncError?.tab === tab ? syncError.message : '', dismiss: () => setSyncError('') }), operationNotice('list')) : null,
         h('div', { hidden: tab !== 'settings' }, h(Settings, { active: tab === 'settings' })),
         tab === 'jobs' ? h('div', { className: 'content mt-manager-content' },
-          h('p', { className: 'text-muted small' }, t('Translation uses the Stash task queue. After a restart, pending work resumes on the next plugin visit.', '翻译使用 Stash 任务队列。重启后，待办会在下次访问插件时恢复。')),
+          recoveryPaused ? h(Alert, { variant: 'warning', role: 'alert' }, t('Automatic recovery paused after repeated worker interruptions. Check Stash logs, then use Resume translation queue in Settings → Tasks.', '后台任务多次异常中断，自动恢复已暂停。请检查 Stash 日志，然后到设置 → 任务点击“恢复翻译队列”。')) : null,
           jobs.length ? table([t('Task ID', '任务 ID'), t('Status', '状态'), t('Language', '语言'), t('Fields', '字段'), t('Created', '创建时间'), t('Actions', '操作')], jobs.map(job => h('tr', { key: job.id, className: 'mt-job' },
-            h('td', null, h('code', { className: 'mt-task-id', title: job.id }, job.id)),
+            h('td', null, job.library ? h('div', { className: 'small' }, t('Complete library translations', '补全媒体库译文')) : null, h('code', { className: 'mt-task-id', title: job.id }, job.id)),
             h('td', null, status(job.state)), h('td', null, job.target_locale),
-            h('td', null, h('span', null, `${job.done}/${job.total}`), job.failed > 0 ? h('div', { className: 'text-danger small' }, t(`${job.failed} failed`, `${job.failed} 项失败`)) : null),
+            h('td', null, job.state === 'preparing' && job.library ? h('div', { className: 'small text-muted' }, t(`Queueing scenes: ${job.library.enqueued_scenes}/${job.library.total_scenes}`, `入队影片：${job.library.enqueued_scenes}/${job.library.total_scenes}`)) : null, job.library?.error ? h('div', { className: 'small text-danger' }, job.library.error) : null, h('span', null, `${job.done}/${job.total}`), job.failed > 0 ? h('div', { className: 'text-danger small' }, t(`${job.failed} failed`, `${job.failed} 项失败`)) : null),
             h('td', { className: 'small' }, new Date(job.created).toLocaleString()),
             h('td', null, h('div', { className: 'mt-actions' },
               h(Busy, { busy: action.busy, onClick: () => setDetailsJob(job) }, t('Details', '详情')),
-              job.pending > 0 && job.state !== 'cancelled' ? h(Busy, { busy: action.busy, onClick: () => operate(job.id, () => rpc('jobs.cancel', { id: job.id })) }, t('Cancel task', '取消任务')) : null,
-              job.failed > 0 || job.state === 'cancelled' ? h(Busy, { busy: action.busy, onClick: () => operate(job.id, () => rpc('jobs.retry', { id: job.id })) }, t('Retry failed fields', '重试失败字段')) : null), operationNotice(job.id)))))
+              (job.pending > 0 || job.state === 'preparing') && job.state !== 'cancelled' ? h(Busy, { busy: action.busy, onClick: () => operate(job.id, () => rpc('jobs.cancel', { id: job.id })) }, t('Cancel task', '取消任务')) : null,
+              job.failed > 0 || (job.state === 'cancelled' && job.total > 0) ? h(Busy, { busy: action.busy, onClick: () => operate(job.id, () => rpc('jobs.retry', { id: job.id })) }, t('Retry failed fields', '重试失败字段')) : null), operationNotice(job.id)))))
             : loaded ? empty(t('No translation tasks yet.', '暂无翻译任务。'), t('Translate from scene details or select scenes to create a batch.', '可在影片详情中翻译，或选择影片进行批量翻译。')) : null,
         ) : null,
         tab === 'translations' ? h('div', { className: 'content mt-manager-content' },
@@ -375,9 +381,18 @@
       h('nav', { className: 'content mt-pagination', style: { visibility: tab === 'settings' ? 'hidden' : undefined }, 'aria-hidden': tab === 'settings', 'aria-label': t('Translation pagination', '译文分页') },
         h('span', { className: 'text-muted small' }, t(`Page ${page} · ${totals[tab] ?? 0} entries`, `第 ${page} 页 · 共 ${totals[tab] ?? 0} 项`)),
         h('div', { className: 'mt-actions' },
+          tab === 'jobs' ? h(LibraryActions, { onSubmitted: () => syncLists() }) : null,
           tab === 'translations' ? h(Busy, { busy: action.busy, onClick: () => setCleanupOpen(true) }, t('Preview stale/orphan cleanup', '预览失效／孤立译文清理')) : null,
           h(Busy, { busy: action.busy, disabled: tab === 'settings' || page <= 1, onClick: () => run('list', () => refresh(page - 1)) }, t('Previous page', '上一页')),
           h(Busy, { busy: action.busy, disabled: tab === 'settings' || page * 50 >= (totals[tab] ?? 0), onClick: () => run('list', () => refresh(page + 1)) }, t('Next page', '下一页'))))));
   }
-  return { Toolbar, TaskEventsBridge, Settings, Manager, SceneActions, SceneActionsProvider, SceneMenuActions, SceneFeedback, BatchActions };
+  function RecoveryTaskSetting({ element }) {
+    const t = useText(), label = t('Resume translation queue', '恢复翻译队列');
+    return React.cloneElement(element, {
+      heading: label,
+      subHeading: t('Submitted translations normally continue automatically. If progress stops, resume unfinished work here. After repeated interruptions, check Stash logs first. Completed translations are kept; failed fields can be retried from task history.', '已提交的翻译通常会自动继续。若进度停止，可在此恢复未完成的工作；多次中断时，请先检查 Stash 日志。已完成的译文会保留，失败项可在任务历史中重试。'),
+      children: React.Children.map(element.props.children, child => React.isValidElement(child) ? React.cloneElement(child, null, label) : child),
+    });
+  }
+  return { Toolbar, TaskEventsBridge, LibraryActions, RecoveryTaskSetting, Settings, Manager, SceneActions, SceneActionsProvider, SceneMenuActions, SceneFeedback, BatchActions };
 });
