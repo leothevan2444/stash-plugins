@@ -6,11 +6,15 @@ export LOCAL_UID := $(shell id -u)
 export LOCAL_GID := $(shell id -g)
 PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.61.1-noble
 
-.PHONY: help setup prepare dev accept logs down check test test-ui test-ui-smoke test-integration build build-backend serve
+.PHONY: help setup prepare dev accept update-dev update-accept update-local logs down check test test-ui test-ui-smoke test-integration build build-backend serve
+.NOTPARALLEL: update-dev update-accept update-local
 help:
 	@echo 'setup   Install local tooling'
 	@echo 'dev     Start source-mounted Stash at http://127.0.0.1:9998'
 	@echo 'accept  Start installation-test Stash at http://127.0.0.1:9996'
+	@echo 'update-dev Reload source-mounted plugins after building the backend'
+	@echo 'update-accept Build packages and update installed plugins from the local source'
+	@echo 'update-local Update both local instances, preserving plugin enabled states'
 	@echo 'logs    Follow development Stash logs'
 	@echo 'down    Stop all local services, preserving data'
 	@echo 'check   Validate plugin metadata, paths and syntax'
@@ -37,13 +41,22 @@ dev: prepare build-backend
 	@printf '\nStarting the development Stash instance...\n  Plugins: repository source mounted read-only\n  State:   .local/dev/\n  Config:  .local/dev/config/ -> /root/.stash\n  Media:   .local/media/ -> /data (read-only)\nWaiting for the health check (up to 60 seconds)...\n'
 	@$(COMPOSE) up -d --wait --wait-timeout 60 stash-dev
 	@$(COMPOSE) ps stash-dev
-	@address="$$($(COMPOSE) port stash-dev 9999)" && printf '\nDevelopment Stash is ready.\n  Open: http://%s\n  Logs: make logs\n  After editing a plugin: click Reload Plugins, then refresh the browser.\n' "$$address"
+	@address="$$($(COMPOSE) port stash-dev 9999)" && printf '\nDevelopment Stash is ready.\n  Open: http://%s\n  Logs: make logs\n  After editing a plugin: run make update-dev, then refresh the browser.\n' "$$address"
 
 accept: serve
 	@printf '\nStarting the installation test Stash instance...\n  Plugins: installed from ZIP packages; no source mount\n  State:   .local/accept/\n  Config:  .local/accept/config/ -> /root/.stash\n  Media:   .local/media/ -> /data (read-only)\nWaiting for the health check (up to 60 seconds)...\n'
 	@$(COMPOSE) --profile acceptance up -d --wait --wait-timeout 60 stash-accept
 	@$(COMPOSE) --profile acceptance ps stash-accept source
-	@address="$$($(COMPOSE) --profile acceptance port stash-accept 9999)" && printf '\nInstallation test Stash is ready.\n  Open: http://%s\n  Add this plugin source in Stash: http://source:8080/main/index.yml\n  Rebuild packages after source changes: make accept\n' "$$address"
+	@address="$$($(COMPOSE) --profile acceptance port stash-accept 9999)" && printf '\nInstallation test Stash is ready.\n  Open: http://%s\n  Add this plugin source in Stash: http://source:8080/main/index.yml\n  Build and update installed local packages: make update-accept\n' "$$address"
+
+update-dev: check dev
+	$(VENV_PYTHON) scripts/update_local_plugins.py dev
+
+update-accept: accept
+	$(VENV_PYTHON) scripts/update_local_plugins.py accept
+
+update-local: check dev accept
+	$(VENV_PYTHON) scripts/update_local_plugins.py all
 
 logs: prepare
 	$(COMPOSE) logs -f --tail=100 stash-dev

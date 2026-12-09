@@ -51,6 +51,7 @@ The instances keep separate settings and databases and share read-only test medi
 
 ```bash
 make check test build  # Validate metadata and syntax, run unit tests, and build packages
+make update-local      # Reload development plugins and update installed local-source packages in acceptance
 make test-ui-smoke     # Run four core browser smoke tests
 make test-ui           # Run complete browser regressions in the pinned Playwright image
 make accept            # Rebuild packages and start the acceptance instance and source

@@ -63,7 +63,7 @@ The development instance mounts the repository's `plugins/` directory at `/root/
 After each change:
 
 1. Run `make check` to validate metadata, UI file references, and JS/Python syntax.
-2. Click **Reload Plugins** under **Settings → Plugins** in the development Stash instance.
+2. Run `make update-dev` to build the backend and reload the source-mounted development plugins. Alternatively, click **Reload Plugins** under **Settings → Plugins** after building.
 3. Refresh the browser for UI plugins, run task plugins from the Tasks page, or trigger the relevant operation for hook plugins.
 4. Check the browser console and `make logs` for errors.
 
@@ -97,7 +97,21 @@ Use these addresses for testing:
 
 Open the installation test instance, complete its initial setup, and add the source URL from the last row. The **Stash server** fetches the index and downloads packages, so it must use `source:8080` on the Compose network. Inside a container, `127.0.0.1` refers to that container itself. The hostname `source` is not available to the host browser.
 
-The installation test instance has no source mount, allowing it to test actual ZIP installation. After the first installation, change the plugin and run `make accept` again. Refresh the plugin source in the test instance, update the plugin, and verify its behavior. Cover installation, settings, core functionality, upgrades, and removal. For UI plugins, also check repeated loading, page navigation, and narrow screens. For task and hook plugins, check invalid input and repeated execution. Until a plugin is added, only the empty index and service connectivity can be tested.
+The installation test instance has no source mount, allowing it to test actual ZIP installation. After the first installation, change the plugin and run `make update-accept` to rebuild packages, start the required services, install changed packages through Stash's native queue, and reload plugins. `make accept` alone builds and starts services without installing updates. Cover installation, settings, core functionality, upgrades, and removal. For UI plugins, also check repeated loading, page navigation, and narrow screens. For task and hook plugins, check invalid input and repeated execution. Until a plugin is added, only the empty index and service connectivity can be tested.
+
+### Updating local plugins
+
+```bash
+make update-dev       # Check/build, start development Stash, reload mounted plugin source
+make update-accept    # Build/start, update installed local-source ZIPs, reload acceptance plugins
+make update-local     # Update development and acceptance sequentially
+```
+
+These commands discover the published ports through Compose, so changes to `DEV_PORT` or `ACCEPT_PORT` are respected. They print the instance address, plugin versions and enabled/disabled states, wait for native package jobs with a bounded timeout, and verify the result. Refresh browser tabs afterward to load updated UI scripts and styles; the commands do not remotely refresh browsers.
+
+The acceptance updater changes only repository plugins already installed from `http://source:8080/main/index.yml`. Packages already at the built index version are not downloaded again. Missing packages are reported and skipped; perform their initial installation through Stash. A repository plugin installed from another source is rejected before package updates rather than silently switching its source. Other plugins are left alone. Existing enablement is preserved, including disabled plugins. No translation, provider-test or cache-cleanup operation is invoked, and plugin data remains outside package directories.
+
+The implementation is `scripts/update_local_plugins.py`; its acceptance job wait defaults to 120 seconds. Failures exit nonzero with an actionable message. If an installation job fails or times out, inspect the native task queue before retrying; the command does not claim to roll back a partially completed native package update. The three Make targets are the normal entry points because they perform prerequisite builds and service startup.
 
 ## Commands and local data
 
@@ -105,6 +119,9 @@ The installation test instance has no source mount, allowing it to test actual Z
 | --- | --- |
 | `make setup` | Create the development tooling environment and local configuration |
 | `make dev` | Start the instance with plugin source mounted |
+| `make update-dev` | Check/build and reload source-mounted development plugins |
+| `make update-accept` | Build and update installed local-source packages in acceptance |
+| `make update-local` | Update both local instances sequentially, preserving enabled states |
 | `make logs` | Follow development logs; press Ctrl+C to stop viewing |
 | `make check` | Validate configuration, file references, and script syntax |
 | `make test` | Run packaging and plugin unit tests |
