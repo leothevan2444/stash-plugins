@@ -1670,3 +1670,45 @@ test('legacy React subscription fallback updates controls and survives navigatio
   await expect(card.locator('.card-section-title')).toHaveText('Translated title 1');
   expect(errors).toEqual([]);
 });
+
+
+test('manager mounts without native settings and survives disable and re-enable', async ({ page }) => {
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  const { calls, state } = await translator(page, { config: { auto_translate: false, language: 'en-GB', fields: ['details'] } });
+  state.secret = true;
+  let enabled = true;
+  await page.route('**/graphql', async route => {
+    const body = route.request().postDataJSON();
+    if (body.query.includes('runPluginOperation') || !/\bplugins\s*\{/.test(body.query)) return route.fallback();
+    const response = await route.fetch();
+    const result = await response.json();
+    if (Array.isArray(result.data?.plugins)) {
+      result.data.plugins = result.data.plugins.map(plugin => plugin.id === 'metadata-translator' ? { ...plugin, enabled } : plugin);
+    }
+    await route.fulfill({ response, json: result });
+  });
+  await page.goto('/settings?tab=plugins');
+  const group = page.locator('.setting-group').filter({ has: page.locator('h3').filter({ hasText: /^Metadata Translator \(/ }) });
+  const manager = group.locator('.mt-page');
+  await expect(manager).toBeVisible();
+  await expect(group).toHaveClass(/collapsible/);
+  const collapse = group.locator('.setting-group-collapse-button').first();
+  await collapse.click(); await expect(manager).toBeHidden();
+  await collapse.click(); await expect(manager).toBeVisible();
+  enabled = false;
+  await page.reload();
+  await expect(group).toBeVisible();
+  await expect(page.locator('.mt-page')).toHaveCount(0);
+  await expect(group.getByText('Metadata Translator settings', { exact: true })).toHaveCount(0);
+  await expect(group.locator('.plugin-settings input')).toHaveCount(0);
+  enabled = true;
+  await page.reload();
+  await expect(manager).toBeVisible();
+  await expect(collapse).toBeVisible();
+  await manager.getByRole('tab', { name: 'Settings', exact: true }).click();
+  await expect(group.locator('#mt-setting-api-key .value')).toHaveText('Configured');
+  expect(state.config.language).toBe('en-GB');
+  expect(state.config.fields).toEqual(['details']);
+  expect(calls.some(call => /^(settings\.update|translations\.(delete|cleanup))/.test(call.operation))).toBe(false);
+  expect(errors).toEqual([]);
+});

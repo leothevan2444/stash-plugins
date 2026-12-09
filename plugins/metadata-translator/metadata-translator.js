@@ -39,6 +39,6 @@
   // a stable anchor for management links without injecting settings-page DOM.
   api.patch.before('SettingGroup', (props, ...rest) => {
     const translator = React.Children.toArray(props.children).some(child => React.isValidElement(child) && child.props.pluginID === 'metadata-translator');
-    return [translator ? { ...props, collapsedDefault: false, settingProps: { ...props.settingProps, id: 'metadata-translator' } } : props, ...rest];
+    return [translator ? { ...props, collapsible: true, collapsedDefault: false, settingProps: { ...props.settingProps, id: 'metadata-translator' } } : props, ...rest];
   });
 })(globalThis);

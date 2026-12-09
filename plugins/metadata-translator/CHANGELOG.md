@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+- Remove the unused native configuration placeholder so disabled installations no longer show a misleading input.
+- Keep the custom management group collapsible and expanded by default without declaring native settings.
+- Verify manager mounting, collapse and disable/re-enable behavior on Stash v0.31.1 and v0.32.0.
+
 ## 0.3.1
 
 - Support React 17 hosts through a shared store-subscription hook while retaining native `useSyncExternalStore` on newer React versions.
