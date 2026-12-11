@@ -33,7 +33,7 @@ Requests passed through `runPluginOperation` use `{version: 1, operation, payloa
 | `library.begin`, `library.get` | Capture target/fields and an upper scene ID, prepare a paged incremental preview, and read checkpointed counts. |
 | `library.confirm`, `library.cancel` | Idempotently confirm a ready preview for background enqueueing, or discard an unsubmitted preview. |
 
-The manager removes empty feedback padding, uses compact tab content spacing and places the cleanup trigger in the fixed pagination footer. Scene details expose one native translation icon before the play counter; retranslation and the task link live in the existing operations menu, sharing action state without remounting the player.
+The manager removes empty feedback padding, uses compact tab content spacing and places library completion and cleanup actions in the pagination footer of their respective tabs. Scene details expose one native translation icon before the play counter; it refreshes the configured fields and reflects persisted pending work. The existing operations menu offers translation deletion, without separate Retranslate or task-navigation entries. These controls share action state without remounting the player.
 
 Management lists return `{items, total, page, page_size}`, default to 50 rows, and cap page size at 200. Task lists additionally return `pending_jobs` across all pages, for complete status accounting independently of the visible page.
 

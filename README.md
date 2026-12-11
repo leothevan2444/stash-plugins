@@ -63,6 +63,8 @@ Each plugin lives in `plugins/<id>/` with a matching `<id>.yml` manifest. JAV En
 
 See the [local development guide](docs/development.md) for configuration, port changes, packaging, browser tests, and troubleshooting.
 
+Agents should start with [AGENTS.md](AGENTS.md), then read the scoped frontend/backend guides and [adopted design decisions](docs/design-decisions.md) before making changes.
+
 ## Publishing
 
 In the GitHub repository, set **Settings → Pages → Source** to **GitHub Actions**. Pushes and pull requests run basic checks, with four browser smoke tests for relevant changes. Successful pushes to `main` automatically publish the checked `_site/` package to GitHub Pages; failed or canceled checks leave the published source unchanged. Pull requests do not deploy. Full browser and real-Stash integration tests remain available manually through **Actions → Validate release and deploy**. Leave **publish** unchecked to validate only; select `main` and check **publish** to deploy after full validation. See [the development guide](docs/development.md#ci-and-publishing) for details.
