@@ -23,6 +23,8 @@ This guide supplements [the root instructions](../AGENTS.md). Read [adopted desi
 | Translator native queue rows | `queue-presentation.js` |
 | Translator actions/settings/manager | `controls.js` |
 | Translator focused dialogs/editors | `management-dialogs.js`, `library-actions.js`, `model-settings.js`, `request-parameters.js`, `parameter-settings.js` |
+| Moji Companion core/settings/navigation | `moji-companion/locale.js`, `client.js`, `revision.js`, `store.js`, `settings.js`, `navigation.js` |
+| Moji Companion performer views & entry | `moji-companion/performer-card.js`, `performer-details.js`, `moji-companion.js`, `moji-companion.css` |
 
 Keep new feature logic in the responsible module. Extract shared helpers when there is actual shared behavior; do not grow registration files into product implementations or add a generic framework for one feature.
 

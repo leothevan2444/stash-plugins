@@ -17,6 +17,7 @@ Communicate with the user in Chinese. Write new repository documentation, code c
 | --- | --- |
 | `plugins/jav-enhancer/` | UI-only scene identity, cards and detail presentation. |
 | `plugins/metadata-translator/` | Translation display, actions, settings, synchronization and Raw Plugin launcher. |
+| `plugins/moji-companion/` | UI-only Stash performer subscription, check status and navigation integration with Moji. |
 | `backend/metadata-translator/` | Go provider integration, persistent translations, logical jobs and bounded native workers. |
 | `scripts/plugins.py` | Manifest validation, package generation and version/checksum handling. |
 | `scripts/build_metadata_translator.py` | Static Linux amd64/arm64 backend builds. |

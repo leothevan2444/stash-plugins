@@ -2,7 +2,7 @@
   "name": "stash-plugins-development",
   "private": true,
   "scripts": {
-    "test:unit": "node tests/jav-enhancer.test.cjs && node tests/metadata-translator.test.cjs",
+    "test:unit": "node tests/jav-enhancer.test.cjs && node tests/metadata-translator.test.cjs && node tests/moji-companion.test.cjs",
     "test:ui": "playwright test"
   },
   "devDependencies": {

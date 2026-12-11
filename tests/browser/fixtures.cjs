@@ -29,9 +29,57 @@ const scenes = [
   scene('3', { code: null, title: 'Uncoded scene', performers: [] }),
   scene('4', { code: 'LONG-1234567890-EXTRA-LONG-CODE', title: 'A very long original title '.repeat(8), performers: [{ __typename: 'Performer', alias_list: [], urls: [], tags: [], stash_ids: [], custom_fields: {}, birthdate: null, scene_count: 1, image_count: 0, gallery_count: 0, group_count: 0, id: 'long-name', name: 'A very long performer name '.repeat(5), disambiguation: null, gender: 'FEMALE', favorite: false, image_path: null }] }),
 ];
+function performer(id, overrides = {}) {
+  return {
+    __typename: 'Performer',
+    id: String(id),
+    name: `Performer ${id}`,
+    disambiguation: null,
+    urls: [],
+    gender: 'FEMALE',
+    birthdate: '1998-05-10',
+    ethnicity: null,
+    country: 'JP',
+    eye_color: null,
+    height_cm: null,
+    measurements: null,
+    fake_tits: null,
+    penis_length: null,
+    circumcised: null,
+    career_start: null,
+    career_end: null,
+    tattoos: null,
+    piercings: null,
+    alias_list: [],
+    favorite: false,
+    ignore_auto_tag: false,
+    image_path: poster,
+    scene_count: 3,
+    image_count: 0,
+    gallery_count: 0,
+    group_count: 0,
+    performer_count: 0,
+    o_counter: 0,
+    tags: [],
+    stash_ids: [],
+    rating100: null,
+    details: '',
+    death_date: null,
+    hair_color: null,
+    weight: null,
+    custom_fields: {},
+    ...overrides,
+  };
+}
+const performers = [
+  performer('1', { name: 'Actor A', alias_list: ['俳優 A'] }),
+  performer('2', { name: 'Actor B', rating100: 90 }),
+  performer('3', { name: 'Unmatched Actor' }),
+];
 async function mockLibrary(page, options = {}) {
   // Keep the real application and plugin loader; replace only browser responses.
   // Synthetic covers prevent screenshots from containing private media artwork.
+  const performerList = options.performers || performers;
   await page.route('**/graphql', async route => {
     const body = route.request().postDataJSON();
     const response = await route.fetch();
@@ -40,6 +88,7 @@ async function mockLibrary(page, options = {}) {
       // Enable translation only in tests that mock every Translator operation.
       if (!options.withTranslator) result.data.plugins = result.data.plugins.filter(plugin => plugin.id !== 'metadata-translator');
       if (options.withoutJAV) result.data.plugins = result.data.plugins.filter(plugin => plugin.id !== 'jav-enhancer');
+      if (!options.withMoji) result.data.plugins = result.data.plugins.filter(plugin => plugin.id !== 'moji-companion');
       if (options.reversePlugins) result.data.plugins.reverse();
     }
     if (result.data?.configuration?.interface) {
@@ -50,6 +99,12 @@ async function mockLibrary(page, options = {}) {
       result.data.configuration.interface.wallShowTitle = false;
       result.data.configuration.interface.wallPlayback = 'image';
       result.data.configuration.interface.showStudioAsText = true;
+    }
+    if (result.data?.configuration && options.mojiConfig) {
+      result.data.configuration.plugins = {
+        ...(result.data.configuration.plugins || {}),
+        'moji-companion': options.mojiConfig,
+      };
     }
     if (result.data && Object.hasOwn(result.data, 'findScene')) {
       result.data.findScene = scenes.find(scene => scene.id === String(body.variables?.id)) || null;
@@ -64,9 +119,23 @@ async function mockLibrary(page, options = {}) {
         scenes: matching.slice((currentPage - 1) * perPage, currentPage * perPage),
       };
     }
+    if (result.data && Object.hasOwn(result.data, 'findPerformer')) {
+      result.data.findPerformer = performerList.find(p => p.id === String(body.variables?.id)) || null;
+    }
+    if (result.data?.findPerformers) {
+      const perPage = body.variables?.filter?.per_page || 25;
+      const currentPage = body.variables?.filter?.page || 1;
+      const query = body.variables?.filter?.q || '';
+      const matching = query ? performerList.filter(p => p.name.toLowerCase().includes(query.toLowerCase())) : performerList;
+      result.data.findPerformers = {
+        ...result.data.findPerformers,
+        count: matching.length,
+        performers: matching.slice((currentPage - 1) * perPage, currentPage * perPage),
+      };
+    }
     await route.fulfill({ response, json: result });
   });
   await page.route('**/fixture-stream.mp4', route => route.fulfill({ status: 404, body: '' }));
   await page.route('**/fixture-preview.mp4', route => route.fulfill({ status: 404, body: '' }));
 }
-module.exports = { mockLibrary, scenes };
+module.exports = { mockLibrary, scenes, performer, performers };

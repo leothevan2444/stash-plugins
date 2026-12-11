@@ -25,7 +25,7 @@ module.exports = async function setup(config) {
   }
   await gql('mutation { reloadPlugins }');
   const { plugins } = await gql('{ plugins { id enabled } }');
-  for (const id of ['jav-enhancer', 'metadata-translator']) {
+  for (const id of ['jav-enhancer', 'metadata-translator', 'moji-companion']) {
     if (!plugins.some(plugin => plugin.id === id && plugin.enabled)) {
       throw new Error(`Required test plugin is unavailable or disabled: ${id}`);
     }
