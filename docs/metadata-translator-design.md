@@ -119,3 +119,7 @@ Stash exposes `PluginApi.hooks.useToast`; its provider displays one prioritized 
 | Single-field deletion and cleanup result | Native success Toast | Report committed completion; cleanup uses the actual deleted count |
 
 The shared `ErrorNotice` owns contextual error expiry and dismissal; it has no success branch. Settings save state uses an explicit receipt flag rather than matching localized message text. Successful field deletion updates the visible row immediately and schedules list synchronization; a later read failure is reported separately from the committed deletion. Tooltip explanations, loading/empty states and destructive-action scope belong with their controls. Native API references: [Toast provider](https://github.com/stashapp/stash/blob/v0.32.0/ui/v2.5/src/hooks/Toast.tsx) and [plugin API](https://github.com/stashapp/stash/blob/v0.32.0/ui/v2.5/src/pluginApi.tsx).
+
+### Native browser-tab presentation
+
+`presentation.js` updates native scene `<title>` content from the same read-only view as the heading. Native title owners retain public children and explicit templates. When a template is absent, capture the localized scene/site suffix from native Intl and already-cached configuration; no query is dispatched. A stable title-only component delays the owner until layout commit, resets when Suspense hides it and follows the native route key. This prevents premature registration during abandoned renders and preserves native player/edit identity. No direct document-title writes, observers, polling or cross-plugin protocol are used.

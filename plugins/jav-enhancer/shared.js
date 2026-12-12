@@ -5,6 +5,8 @@
   else root.JavEnhancer = core;
 })(globalThis, function () {
   "use strict";
+  const tabCodeEnabled = settings => settings?.show_code_in_tab !== false;
+
   function sceneMetadata(scene) {
     const code = typeof scene?.code === "string" ? scene.code.trim() : "";
     if (!code) return null;
@@ -50,7 +52,7 @@
       return h(adapters.get(adapter), { ...element.props, key: element.key, ref: element.ref });
     }
 
-    return { api, React, h, valid, classNames, sceneMetadata, heading, wrap, isSelectedCard };
+    return { api, React, h, valid, classNames, sceneMetadata, heading, wrap, isSelectedCard, tabCodeEnabled };
   }
-  return { sceneMetadata, createContext };
+  return { sceneMetadata, createContext, tabCodeEnabled };
 });

@@ -10,7 +10,7 @@ async function discardParameterChanges(page) {
 const defaultConfig = { language: 'zh-CN', scene_label: 'id', fields: ['title', 'details'], auto_translate: true, base_url: '', model: '', timeout: 60, concurrency: 2, max_retries: 2, custom_prompt: '', request_parameters: '' };
 async function translator(page, options = {}) {
   await page.addInitScript(() => localStorage.removeItem('metadata-translator.show'));
-  await mockLibrary(page, { reversePlugins: options.reverse, withoutJAV: options.withoutJAV, withTranslator: true, interfaceLanguage: options.interfaceLanguage });
+  await mockLibrary(page, { reversePlugins: options.reverse, withoutJAV: options.withoutJAV, withTranslator: true, interfaceLanguage: options.interfaceLanguage, siteTitle: options.siteTitle, sceneOverrides: options.sceneOverrides, javConfig: options.javConfig });
   const calls = [], state = { releaseOperations: {}, config: { ...defaultConfig, ...options.config }, ready: !options.missing, secret: false, deleted: new Set(), preview: null, submitted: false };
   const metadataFor = id => options.sceneMetadata ? options.sceneMetadata[id] : { code: `ABP-${100 + Number(id)}`, title: `Example film ${id}` };
   const sceneRef = id => ({ id: String(id), code: metadataFor(id)?.code || '', title: metadataFor(id)?.title || '' });
@@ -64,7 +64,7 @@ async function translator(page, options = {}) {
       case 'settings.update': if (options.deferSettings) await new Promise(resolve => { state.releaseSettings = resolve; }); if (options.rejectSettings) { await route.fulfill({ json: { data: { runPluginOperation: { version: 1, ok: false, error: { message: 'Unable to save settings.' } } } } }); return; } state.config = args.payload.config; if (Object.hasOwn(args.payload, 'api_key')) state.secret = !!args.payload.api_key; data = { config: state.config, key_configured: state.secret }; break;
       case 'models.list': if (options.failModels) { await route.fulfill({ json: { data: { runPluginOperation: { version: 1, ok: false, error: { message: 'Model listing returned HTTP 404. You can still enter a model manually.' } } } } }); return; } data = { models: options.models || ['alpha-model', 'beta-model'] }; break;
       case 'settings.test': if (options.deferConnection) await new Promise(resolve => { state.releaseConnection = resolve; }); if (options.failConnection) { await route.fulfill({ json: { data: { runPluginOperation: { version: 1, ok: false, error: { message: options.connectionError || 'Translation service returned HTTP 401.' } } } } }); return; } data = { connected: true }; break;
-      case 'translations.lookup': data = args.payload.keys.map(key => ({ key, state: options.lookupState || (state.ready ? 'ready' : 'missing'), work_state: options.workState, scene_work: options.sceneWork, text: key.field === 'title' ? `Translated title ${key.entity_id}` : 'Translated details\nSecond paragraph', unchanged: false })); break;
+      case 'translations.lookup': data = args.payload.keys.map(key => ({ key, state: options.lookupState || (state.ready && !(options.missingTitle && key.field === 'title') ? 'ready' : 'missing'), work_state: options.workState, scene_work: options.sceneWork, text: key.field === 'title' ? `Translated title ${key.entity_id}` : 'Translated details\nSecond paragraph', unchanged: false })); break;
       case 'jobs.preview': if (options.deferPreview) await new Promise(resolve => { state.releasePreview = resolve; }); state.preview = args.payload; data = { plan_id: 'preview-1', count: args.payload.ids?.length || 4, target_locale: args.payload.target_locale, fields: args.payload.fields }; break;
       case 'translations.delete': for (const key of args.payload.keys) state.deleted.add(JSON.stringify(key)); data = { deleted: args.payload.keys.length }; break;
       case 'translations.delete_scene': state.ready = false; data = { deleted: 2 }; break;
@@ -151,6 +151,7 @@ test('detail translations leave edit forms, metadata and JAV code original', asy
   expect(await video.evaluate(el => el.isConnected)).toBe(true);
   await page.getByRole('tab', { name: 'Details', exact: true }).click(); await toggle(page).click();
   await expect(page.locator('.jav-detail-title')).toHaveText('Example film 1');
+  await expect(page).toHaveTitle('ABP-101 · Example film 1 | Scenes | Stash');
   await expect(page.locator('.tab-pane.active .pre')).toHaveText('Original scene details');
   expect(errors).toEqual([]);
 });
@@ -1088,6 +1089,7 @@ test('scene more menu deletes target-language translations after confirmation wi
   await page.locator('#operation-menu').click(); await page.getByRole('button', { name: 'Delete translations', exact: true }).click();
   await dialog.getByRole('button', { name: 'Delete translations', exact: true }).click(); await expect(dialog).toHaveCount(0);
   await expect(page.locator('.jav-detail-title')).toHaveText('Example film 1');
+  await expect(page).toHaveTitle('ABP-101 · Example film 1 | Scenes | Stash');
   await expect(page.locator('.tab-pane.active .pre')).toHaveText('Original scene details');
   await expect(page.locator('.toast-container:not(.hidden)')).toContainText('Scene translations deleted.');
   await expect(page.locator('.scene-tabs .mt-message')).toHaveCount(0);
@@ -1825,4 +1827,47 @@ test('native recovery setting follows Chinese interface language and retains tas
  await expect(button).toBeVisible();await expect(page.getByText(/已提交的翻译通常会自动继续/)).toBeVisible();
  await expect(page.getByRole('button',{name:'补全媒体库译文…',exact:true})).toBeVisible();
  await button.click();await expect.poll(()=>JSON.stringify(submitted)).toContain('Resume translation queue');
+});
+
+for (const variant of [{name:'normal order',options:{}},{name:'reversed order',options:{reverse:true}},{name:'Translator alone',options:{withoutJAV:true}},{name:'JAV tab codes disabled',options:{javConfig:{show_code_in_tab:false}}}]) test(`native tab titles compose independently in ${variant.name}`, async ({page})=>{
+ const {calls}=await translator(page,{...variant.options,siteTitle:'Test library',config:{auto_translate:false}});
+ const prefix=variant.options.withoutJAV||variant.options.javConfig?.show_code_in_tab===false?'':'ABP-101 · ';
+ await page.goto('/scenes/1');await expect(page).toHaveTitle(`${prefix}Example film 1 | Scenes | Test library`);
+ const player=await page.locator('video').first().elementHandle();
+ await toggle(page).click();await expect(page).toHaveTitle(`${prefix}Translated title 1 | Scenes | Test library`);
+ await expect(page.locator('.scene-header')).toContainText('Translated title 1');
+ await toggle(page).click();await expect(page).toHaveTitle(`${prefix}Example film 1 | Scenes | Test library`);
+ await toggle(page).click();await expect(page).toHaveTitle(`${prefix}Translated title 1 | Scenes | Test library`);
+ expect(await player.evaluate(node=>node.isConnected)).toBe(true);
+ await page.getByRole('link',{name:'Scenes',exact:true}).first().click();
+ await expect(page).toHaveTitle(/^(Scenes \| )?Test library$/);
+ await page.goBack();await expect(page).toHaveTitle(`${prefix}Translated title 1 | Scenes | Test library`);
+ expect(calls.some(call=>['jobs.submit','translations.retranslate'].includes(call.operation))).toBe(false);
+});
+
+test('native tab title keeps original until a translated cache result arrives', async ({page})=>{
+ const {state,calls}=await translator(page,{missing:true,config:{auto_translate:false}});
+ await page.goto('/scenes/1');await toggle(page).click();
+ await expect(page).toHaveTitle('ABP-101 · Example film 1 | Scenes | Stash');
+ state.ready=true;state.emitTask('FINISHED');
+ await expect(page).toHaveTitle('ABP-101 · Translated title 1 | Scenes | Stash');
+ expect(calls.some(call=>call.operation==='jobs.submit')).toBe(false);
+});
+
+test('native tab title avoids duplicate codes and restores them when displayed text changes', async ({ page }) => {
+  await translator(page, { config: { auto_translate: false }, sceneOverrides: { '1': { title: 'ABP-101 · Original title' } } });
+  await page.goto('/scenes/1');
+  await expect(page).toHaveTitle('ABP-101 · Original title | Scenes | Stash');
+  await toggle(page).click();
+  await expect(page).toHaveTitle('ABP-101 · Translated title 1 | Scenes | Stash');
+  await toggle(page).click();
+  await expect(page).toHaveTitle('ABP-101 · Original title | Scenes | Stash');
+});
+
+test('native tab title follows localized scene suffixes without a translation for the title', async ({ page }) => {
+  await translator(page, { missingTitle: true, interfaceLanguage: 'zh-CN', siteTitle: 'My library', config: { auto_translate: false, fields: ['details'] } });
+  await page.goto('/scenes/1');
+  await expect(page).toHaveTitle('ABP-101 · Example film 1 | 短片 | My library');
+  await toggle(page).click();
+  await expect(page).toHaveTitle('ABP-101 · Example film 1 | 短片 | My library');
 });

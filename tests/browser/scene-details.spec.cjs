@@ -53,3 +53,62 @@ test('long detail metadata wraps on mobile and inherits theme text color', async
   }
   await page.screenshot({ path: '.local/screenshots/scene-details-mobile.png', fullPage: true });
 });
+
+test('native tab title uses the scene code and retains missing-title and no-code fallbacks', async ({page})=>{
+ await mockLibrary(page,{siteTitle:'Test library'});
+ await page.goto('/scenes/1');await expect(page).toHaveTitle('ABP-101 · Example film 1 | Scenes | Test library');
+ await page.getByRole('link',{name:'Scenes',exact:true}).first().click();await expect(page).toHaveTitle(/^(Scenes \| )?Test library$/);
+ await page.goBack();await expect(page).toHaveTitle('ABP-101 · Example film 1 | Scenes | Test library');
+ await page.goto('/scenes/3');await expect(page).toHaveTitle('Uncoded scene | Scenes | Test library');
+ await page.goto('/scenes/2');await expect(page).toHaveTitle('MIDV-577 · example-2.mp4 | Scenes | Test library');
+});
+
+
+for (const locale of ['en-GB', 'zh-CN']) {
+  test(`browser tab code setting uses native saving and preserves detail identity (${locale})`, async ({ page }) => {
+    const config = { unrelated_setting: 'preserve' }, saves = [];
+    await mockLibrary(page, { javConfig: config, interfaceLanguage: locale });
+    await page.route('**/graphql', async route => {
+      const body = route.request().postDataJSON();
+      if (body.query.includes('configurePlugin') && body.variables?.plugin_id === 'jav-enhancer') {
+        Object.assign(config, body.variables.input);
+        saves.push({ ...body.variables.input });
+        await route.fulfill({ json: { data: { configurePlugin: config } } });
+      } else await route.fallback();
+    });
+    const checkbox = page.locator('#plugin-jav-enhancer-show_code_in_tab');
+    async function openScene() {
+      await page.locator('a[href="/scenes"]').first().click();
+      await page.locator('.scene-card a[href^="/scenes/1"]').first().click();
+    }
+    async function expectSaved(value) {
+      await expect.poll(() => saves.at(-1)?.show_code_in_tab).toBe(value);
+      await expect.poll(() => page.evaluate(() => {
+        const api = window.PluginApi;
+        return api.utils.StashService.getClient().readQuery({ query: api.GQL.ConfigurationDocument })?.configuration?.plugins?.['jav-enhancer']?.show_code_in_tab;
+      })).toBe(value);
+    }
+    async function openSettings() {
+      await page.goto('/settings?tab=plugins');
+      const group = page.locator('.setting-group').filter({ has: checkbox });
+      await expect(checkbox).toBeAttached();
+      if (!await checkbox.isVisible()) await group.locator('.setting-group-collapse-button').click();
+      await expect(checkbox).toBeVisible();
+    }
+    await openSettings();
+    await expect(checkbox).toBeChecked();
+    await expect(page.getByText(locale === 'zh-CN' ? '标签页显示番号' : 'Show code in browser tabs', { exact: true })).toBeVisible();
+    await checkbox.uncheck();
+    await expectSaved(false);
+    expect(saves.at(-1).unrelated_setting).toBe('preserve');
+    await openScene();
+    await expect(page).toHaveTitle(`Example film 1 | ${locale === 'zh-CN' ? '短片' : 'Scenes'} | Stash`);
+    await expect(page.locator('.jav-detail-code')).toHaveText('ABP-101');
+    await openSettings();
+    await expect(checkbox).not.toBeChecked();
+    await checkbox.check();
+    await expectSaved(true);
+    await openScene();
+    await expect(page).toHaveTitle(`ABP-101 · Example film 1 | ${locale === 'zh-CN' ? '短片' : 'Scenes'} | Stash`);
+  });
+}

@@ -1,8 +1,8 @@
 # JAV Enhancer
 
-Improve JAV browsing and scene detail pages using the metadata already stored in Stash.
+Improve JAV browsing, scene detail pages and browser-tab identity using the metadata already stored in Stash.
 
-Detail-page presentation preserves native title components and composes with independent native scene adapters in either loading order. Neither plugin requires the other or recognizes its private classes or markers. Browser-tab title enhancements are not included in this release.
+Detail-page presentation preserves native title components and composes with independent native scene adapters in either loading order. Neither plugin requires the other or recognizes its private classes or markers.
 
 ## Requirements and scope
 
@@ -12,7 +12,7 @@ Other releases are not guaranteed to work. On **v0.29.3 and v0.30.1**, grid enha
 
 A non-empty **Studio code** (`code`) activates the enhancement. The plugin uses that value as the scene code without guessing from file names or checking StashBox membership. Non-JAV scenes with codes are also enhanced; scenes without codes keep their native presentation.
 
-The plugin uses existing metadata. It does not scrape, make additional API requests, change stored metadata, or require another plugin. There are no plugin settings in this release.
+The plugin uses existing metadata. It does not scrape, request additional media metadata, change stored scene metadata, or require another plugin. Its browser-tab setting is available in **Settings → Plugins → JAV Enhancer**.
 
 ## Browsing layouts
 
@@ -53,6 +53,14 @@ Missing titles, dates, and performer names do not produce placeholder text. Code
 For a scene with a code, the detail header shows the code prominently, with the stored scene title underneath. Long codes and titles wrap instead of being clipped. A missing title is omitted rather than replaced by a file name. The plugin uses the existing title without inferring or translating an original title.
 
 The existing studio link/logo, release date, resolution, toolbar, player, editing controls, performer cards, group navigation, and detail tabs remain available. The detail enhancement only changes the heading presentation.
+
+## Browser tab titles
+
+**Show code in browser tabs** is enabled by default, including installations without a saved value. Turn it off in **Settings → Plugins → JAV Enhancer** to use native tab-title behavior; cards and visible detail headings are unaffected. The setting uses Stash's native automatic-save flow and applies when opening a scene after saving. Independent title-display adapters remain active.
+
+With the setting enabled, scene detail tabs show `CODE · Title | Scenes | Site title`. The scene label follows the Stash interface language and the site title follows native configuration. The code is not repeated when the displayed title already begins with that complete code. A missing title retains Stash's filename fallback in the browser tab; the visible detail heading still omits it. Scenes without codes retain native tab titles.
+
+The plugin adapts the native title template, leaving native title content available to independent display adapters. It does not watch or write `document.title`, poll, or query additional metadata. Leaving the detail page removes the enhancement and resumes the host's title. Native title/configuration APIs must be available; otherwise cards and detail headings continue without the tab enhancement. A code containing the native `%s` template placeholder is left out of tab enhancement.
 
 ## Theme compatibility
 

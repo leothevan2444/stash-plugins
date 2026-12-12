@@ -4,7 +4,7 @@ Translate scene titles and details for browsing without changing the original li
 
 Release notes: [Changelog](CHANGELOG.md).
 
-Detail-page presentation preserves native title components and composes with independent native scene adapters in either loading order. Neither plugin requires the other or recognizes its private classes or markers. Browser-tab title enhancements are not included in this release.
+Detail-page presentation preserves native title components and composes with independent native scene adapters in either loading order. Neither plugin requires the other or recognizes its private classes or markers.
 
 ## Stash compatibility
 
@@ -85,13 +85,15 @@ Both unchanged results are cached as successful original-text markers, so they a
 
 The top-right **language icon + Original / Translation** button switches display in the current browser, using the same button style as native Stash navigation. Its label and pressed state indicate the current mode; the tooltip includes the target language. It starts in original mode, remembers your choice, and synchronizes that choice across the browser's tabs. Other browsers/devices keep their own display preference.
 
-The first release enhances grid cards, home sections using those cards, and scene detail headings/details. List and preview wall display, other entity types, and original editing fields remain unchanged. It does not write translations into Stash's GraphQL cache.
+The display overlay enhances grid cards, home sections using those cards, and scene detail headings/details, including the browser-tab scene title. List and preview wall display, other entity types, and original editing fields remain unchanged. It does not write translations into Stash's GraphQL cache.
+
+Scene browser-tab titles follow the same display switch and cache as the detail heading. The native scene/site suffix and any explicit native title template are retained. Missing title translations keep the original title or Stash's filename fallback; arriving or deleted translations update the tab without a reload. No additional translation request, title observer or polling is introduced. Leaving the scene resumes the native page title.
 
 Missing or failed translations fall back to the original text. Visible fields share batched lookups when translated display or on-demand translation is active. Switching display modes does not change automatic-translation eligibility. Revalidation keeps valid cached text visible until replacement data arrives, so clicking Translate does not briefly restore the original.
 
 Target languages are independent of the display switch. Chinese interface aliases resolve to simplified or traditional Chinese. Region-specific targets prefer exact matches and may fall back to an equivalent language/script without a region; simplified and traditional Chinese are never substituted for each other.
 
-JAV Enhancer is optional. When both plugins are installed, codes, performers, preview behavior, and selection remain under JAV Enhancer's presentation rules; Metadata Translator adapts only the title and details. Both plugin loading orders are supported by an explicit scene-presentation boundary.
+JAV Enhancer is optional. When both plugins are installed, codes, performers, preview behavior, and selection remain under JAV Enhancer's presentation rules; Metadata Translator adapts only the title and details. Both plugin loading orders compose through native elements retained in public React children, with no shared markers or private class recognition.
 
 ## Manual and batch translation
 

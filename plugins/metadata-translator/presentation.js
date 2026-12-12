@@ -47,12 +47,40 @@
     return React.cloneElement(result, { className: [result.props.className, props.__slClass].filter(Boolean).join(' ') });
   });
 
+  // Preserve the native title owner, but mount it only after the page commits.
+  // Layout cleanup also runs when React 18 hides a suspended page.
+  function CommittedTitle({ children, routeKey }) {
+    const [mounted, setMounted] = React.useState(false);
+    React.useLayoutEffect(() => {
+      setMounted(true);
+      return () => setMounted(false);
+    }, [routeKey]);
+    return mounted ? children : null;
+  }
+
   function DetailView({ scene, children }) {
     const route = api.libraries.ReactRouterDOM.useLocation();
+    const intl = api.libraries.Intl.useIntl();
+    let titleTemplate;
+    try {
+      const query = api.GQL?.ConfigurationDocument;
+      const ui = query && api.utils?.StashService?.getClient?.().readQuery({ query })?.configuration?.ui;
+      if (ui) titleTemplate = `%s | ${intl.formatMessage({ id: 'scenes' })} | ${ui.title || 'Stash'}`;
+    } catch { /* Missing native configuration leaves the inherited template intact. */ }
     const visible = useVisible('.scene-tabs', scene.id);
     const view = useScene(scene, visible, `${route.pathname}${route.search}`);
     function transform(node, inHeader = false) {
       if (!React.isValidElement(node)) return node;
+      if (typeof node.type !== 'string' && React.Children.toArray(node.props.children).some(child => React.isValidElement(child) && child.type === 'title')) {
+        // Keep explicit native templates; capture the native scene suffix locally
+        // when absent so ancestor registration order cannot change it on return.
+        const props = { defer: false };
+        if (!node.props.titleTemplate && titleTemplate) props.titleTemplate = titleTemplate;
+        return h(CommittedTitle, {
+          key: `${node.key || 'title'}:${route.key || route.pathname}`, routeKey: route.key || route.pathname,
+        }, React.cloneElement(node, props, React.Children.map(node.props.children, child =>
+          React.isValidElement(child) && child.type === 'title' ? React.cloneElement(child, null, view.title || child.props.children) : child)));
+      }
       const classes = String(node.props.className || '').split(' ');
       if (inHeader && node.type === api.components.TruncatedText) return React.cloneElement(node, { text: view.title || node.props.text });
       if (node.props.eventKey === 'scene-edit-panel') return node;

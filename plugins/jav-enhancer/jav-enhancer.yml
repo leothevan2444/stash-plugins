@@ -1,7 +1,12 @@
 name: JAV Enhancer
 description: Enhance JAV scene browsing and detail pages using existing metadata. Tested with Stash v0.31.1 and v0.32.0.
-version: "0.1.1"
+version: "0.2.1"
 url: https://github.com/leothevan2444/stash-plugins/tree/main/plugins/jav-enhancer
+settings:
+  show_code_in_tab:
+    displayName: Show code in browser tabs
+    description: Show the studio code in browser-tab titles on scene detail pages. Enabled when unset.
+    type: BOOLEAN
 ui:
   javascript:
     - shared.js
@@ -9,6 +14,8 @@ ui:
     - cards/list.js
     - cards/wall.js
     - scene-details.js
+    - settings.js
+    - document-title.js
     - jav-enhancer.js
   css:
     - shared.css

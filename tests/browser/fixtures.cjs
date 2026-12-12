@@ -95,6 +95,7 @@ async function mockLibrary(page, options = {}) {
       // A fresh CI instance has unread native release notes. Suppress only this
       // unrelated startup dialog in synthetic responses, without changing host settings.
       result.data.configuration.ui = { ...result.data.configuration.ui, lastNoteSeen: '9999-12-31' };
+      if (typeof options.siteTitle === 'string') result.data.configuration.ui.title = options.siteTitle;
       result.data.configuration.interface.language = options.interfaceLanguage || 'en-GB';
       result.data.configuration.interface.wallShowTitle = false;
       result.data.configuration.interface.wallPlayback = 'image';
@@ -106,8 +107,14 @@ async function mockLibrary(page, options = {}) {
         'moji-companion': options.mojiConfig,
       };
     }
+    if (result.data?.configuration && options.javConfig) {
+      result.data.configuration.plugins = {
+        ...(result.data.configuration.plugins || {}), 'jav-enhancer': options.javConfig,
+      };
+    }
     if (result.data && Object.hasOwn(result.data, 'findScene')) {
-      result.data.findScene = scenes.find(scene => scene.id === String(body.variables?.id)) || null;
+      const found = scenes.find(scene => scene.id === String(body.variables?.id));
+      result.data.findScene = found ? { ...found, ...options.sceneOverrides?.[found.id] } : null;
     }
     if (result.data?.findScenes) {
       const perPage = body.variables?.filter?.per_page || 25;

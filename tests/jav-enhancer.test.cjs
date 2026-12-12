@@ -245,3 +245,21 @@ test('detail enhancement preserves arbitrary native title children through React
   assert.equal(children[1].props.children, title);
   assert.match(renderToStaticMarkup(output), /Native title representation/);
 });
+
+
+test('native document title templates preserve suffixes and only deduplicate complete codes', () => {
+  const { titleTemplate } = require('../plugins/jav-enhancer/document-title.js');
+  assert.equal(titleTemplate('ABP-101', 'Example title', 'Library', 'Scenes'), 'ABP-101 · %s | Scenes | Library');
+  assert.equal(titleTemplate('ABP-101', ['ABP-101', ' · Title'], 'Library', '短片'), '%s | 短片 | Library');
+  assert.equal(titleTemplate('ABP-101', 'ABP-101', ''), '%s | Scenes | Stash');
+  assert.equal(titleTemplate('ABP-101', 'ABP-1019 title', 'Library'), 'ABP-101 · %s | Scenes | Library');
+});
+
+
+test('browser tab codes default on and respect an explicitly disabled setting', () => {
+  const { tabCodeEnabled } = require('../plugins/jav-enhancer/shared.js');
+  assert.equal(tabCodeEnabled(), true);
+  assert.equal(tabCodeEnabled({}), true);
+  assert.equal(tabCodeEnabled({ show_code_in_tab: true }), true);
+  assert.equal(tabCodeEnabled({ show_code_in_tab: false }), false);
+});

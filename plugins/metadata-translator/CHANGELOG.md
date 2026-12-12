@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Synchronize scene browser-tab titles with Original/Translation display and cached title changes.
+- Keep original or native filename fallbacks when title translations are missing, and update after cache deletion.
+- Preserve explicit native title templates and stabilize title owners across route/Suspense transitions, without depending on another plugin.
+
 ## 0.4.2
 
 - Translate native scene-heading components without recognizing other plugins' classes or sharing presentation markers.
