@@ -92,9 +92,9 @@
       health { ok message }
       version
       settingsStatus {
-        stash { ok message }
-        jackett { ok message }
-        qbittorrent { ok message }
+        stash { configured ready }
+        jackett { configured ready }
+        qbittorrent { configured ready }
       }
     }`,
     NAV_SUMMARY: `query CompanionNavSummary {
