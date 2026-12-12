@@ -79,3 +79,9 @@ Use disposable synthetic services for tests and inspect persisted evidence for l
 Only the two plugin directories listed in the root guide establish implemented plugins. User-supplied integration drafts, including future companion-plugin concepts, require verification of the actual external API and implementation before being described as shipped. Do not copy a scheduler or business database into a UI companion merely because another service's concept appears in a draft; establish the data owner and product scope first.
 
 When a new discussion changes a decision, record the final behavior, its reason, scope and validation. Remove superseded runtime/documentation claims rather than accumulating conflicting options. Keep current guidance separate from dated validation records and deployment observations; do not persist credentials, real media details or transient container state in this document.
+
+## Independent native scene presentation
+
+JAV Enhancer and Metadata Translator must work independently and compose through Stash's native display elements. Preserve native title components in public React children; do not introduce shared presentation flags, cross-plugin CSS selectors, global registries or loading-order dependencies. Adapt read-only display nodes without changing source metadata or invoking opaque component implementations.
+
+Browser-tab code and translated-title presentation remain an isolated prototype. Active-scene composition is feasible, but navigation must be validated separately: a Stash v0.32.0 control with both plugins disabled retained the previous scene title after navigation to the scene list. This observation does not establish the host lifecycle cause. Do not ship the prototype until standalone behavior, both loading orders and navigation are verified on supported hosts.

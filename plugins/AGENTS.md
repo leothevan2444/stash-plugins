@@ -60,3 +60,5 @@ The additional-request-parameter editor has one root object, recursive object/ar
 ## Verification
 
 Use Node tests for pure helpers/store behavior and focused browser cases for visible interactions. Include navigation/repeated loading, long or missing metadata, mobile widths, both plugin loading orders and relevant selection/preview behavior. UI behavior needs a browser check, not only successful syntax validation. Use synthetic data and the pinned Playwright image; never point browser tests at the user's real instance. Keep the four-case routine smoke selection small and put broad compatibility scenarios in explicit full/targeted runs.
+
+Scene-heading adapters must preserve native components in public React children. Do not recognize another plugin's classes or introduce shared markers for composition. Keep browser-tab experiments separate until native title lifecycle and navigation pass supported-host checks.

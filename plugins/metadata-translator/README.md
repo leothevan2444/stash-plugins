@@ -4,6 +4,8 @@ Translate scene titles and details for browsing without changing the original li
 
 Release notes: [Changelog](CHANGELOG.md).
 
+Detail-page presentation preserves native title components and composes with independent native scene adapters in either loading order. Neither plugin requires the other or recognizes its private classes or markers. Browser-tab title enhancements are not included in this release.
+
 ## Stash compatibility
 
 Supported test targets are **Stash v0.31.1 and v0.32.0**. Use **Metadata Translator v0.3.1 or later** on v0.31.1. Version 0.3.0 calls `useSyncExternalStore`, which the host's React 17 does not provide, and can cause a blank Web UI. Version 0.3.1 adds a subscription fallback; newer React hosts keep their native hook.

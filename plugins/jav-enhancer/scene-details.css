@@ -17,3 +17,8 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+
+.jav-detail-title > .TruncatedText {
+  display: block;
+  overflow: visible;
+}

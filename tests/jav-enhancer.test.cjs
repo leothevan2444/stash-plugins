@@ -215,7 +215,7 @@ test('detail enhancement preserves native controls and metadata without adding c
     h('div', { className: 'scene-tabs' },
       h('div', { className: 'scene-header-container' },
         h('a', { href: '/studios/studio' }, 'Native studio'),
-        h('h3', { className: 'scene-header' }, 'Native title')),
+        h('h3', { className: 'scene-header' }, scene.title)),
       h('div', { className: 'scene-subheader' }, 'Native date and resolution'), toolbar), player);
   const patch = patches.ScenePage[0];
   const output = patch({ scene }, {}, original);
@@ -231,4 +231,17 @@ test('detail enhancement preserves native controls and metadata without adding c
   assert.deepEqual(scene, snapshot);
   assert.equal(patch({ scene: fixture({ code: '' }) }, {}, original), original);
   assert.equal(patch({ scene: null }, {}, original), original);
+});
+
+test('detail enhancement preserves arbitrary native title children through React composition', () => {
+  const { patches } = api();
+  function Frame({ children }) { return children; }
+  function NativeTitle({ text }) { return h('span', { 'data-native-title': true }, text); }
+  const title = h(NativeTitle, { text: 'Native title representation' });
+  const tree = h(Frame, null, h('h3', { className: 'scene-header' }, title));
+  const output = patches.ScenePage[0]({ scene: fixture() }, {}, tree);
+  const identity = React.Children.toArray(output.props.children)[0].props.children;
+  const children = React.Children.toArray(identity.props.children);
+  assert.equal(children[1].props.children, title);
+  assert.match(renderToStaticMarkup(output), /Native title representation/);
 });

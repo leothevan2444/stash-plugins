@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- Translate native scene-heading components without recognizing other plugins' classes or sharing presentation markers.
+- Preserve independent detail-page composition in either plugin loading order.
+
 ## 0.4.1
 
 - Replace the model response boolean with explicit translated, already-target-language and preserve-original results.

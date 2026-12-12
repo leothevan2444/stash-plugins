@@ -2,6 +2,8 @@
 
 Improve JAV browsing and scene detail pages using the metadata already stored in Stash.
 
+Detail-page presentation preserves native title components and composes with independent native scene adapters in either loading order. Neither plugin requires the other or recognizes its private classes or markers. Browser-tab title enhancements are not included in this release.
+
 ## Requirements and scope
 
 Supported test targets are **Stash v0.31.1 and v0.32.0**, using the native layouts. Grid, list, preview wall, scene details, selection, navigation and narrow-screen behavior are covered by browser regressions.

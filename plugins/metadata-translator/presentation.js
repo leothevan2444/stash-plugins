@@ -51,15 +51,10 @@
     const route = api.libraries.ReactRouterDOM.useLocation();
     const visible = useVisible('.scene-tabs', scene.id);
     const view = useScene(scene, visible, `${route.pathname}${route.search}`);
-    function transform(node) {
+    function transform(node, inHeader = false) {
       if (!React.isValidElement(node)) return node;
       const classes = String(node.props.className || '').split(' ');
-      if (classes.includes('jav-detail-title')) return React.cloneElement(node, null, view.title);
-      if (classes.includes('jav-detail-code')) return node;
-      if (classes.includes('scene-header') && !classes.includes('jav-detail-header')) {
-        return React.cloneElement(node, null, React.Children.map(node.props.children, child =>
-          React.isValidElement(child) && Object.hasOwn(child.props, 'text') ? React.cloneElement(child, { text: view.title || child.props.text }) : child));
-      }
+      if (inHeader && node.type === api.components.TruncatedText) return React.cloneElement(node, { text: view.title || node.props.text });
       if (node.props.eventKey === 'scene-edit-panel') return node;
       if (node.props.eventKey === 'scene-details-panel') {
         return React.cloneElement(node, null, React.Children.map(node.props.children, child => {
@@ -67,7 +62,7 @@
           return React.cloneElement(child, { scene: { ...scene, details: view.details } });
         }));
       }
-      const mapped = node.props.children ? React.Children.map(node.props.children, transform) : node.props.children;
+      const mapped = node.props.children ? React.Children.map(node.props.children, child => transform(child, inHeader || classes.includes('scene-header'))) : node.props.children;
       if (classes.includes('scene-toolbar')) {
         const groups = React.Children.map(mapped, group => {
           if (!React.isValidElement(group) || !String(group.props.className || '').split(' ').includes('scene-toolbar-group')) return group;
@@ -85,9 +80,9 @@
       }
       return node.props.children ? React.cloneElement(node, null, mapped) : node;
     }
-    return h(SceneActionsProvider, { scene }, React.Children.map(children, transform));
+    return h(SceneActionsProvider, { scene }, React.Children.map(children, child => transform(child)));
   }
-  // A stable render boundary sees the final tree even when JAV Enhancer's after
-  // patch runs later. It adapts only display nodes, never ScenePage's raw props.
-  api.patch.after('ScenePage', (props, ...rest) => h(DetailView, { scene: props.scene, stashScenePresentation: 1 }, rest.at(-1)));
+  // Keep native display nodes in public React children. Their identity remains
+  // available to independent scene adapters without a shared plugin protocol.
+  api.patch.after('ScenePage', (props, ...rest) => h(DetailView, { scene: props.scene }, rest.at(-1)));
 });

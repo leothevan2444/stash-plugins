@@ -19,9 +19,11 @@
         return h("div", { ...node.props, className: classNames(node.props.className, "jav-detail-header"), key: node.key },
           h("div", { className: "jav-detail-identity", "data-jav-scene-id": props.scene.id },
             h("h3", { className: "jav-detail-code", dir: "auto" }, metadata.code),
-            metadata.title ? h("p", { className: "jav-detail-title", dir: "auto" }, metadata.title) : null));
+            metadata.title ? h("div", { className: "jav-detail-title", dir: "auto" }, node.props.children) : null));
       }
-      if (!node.props.children || typeof node.type !== "string" && node.type !== React.Fragment && node.props.stashScenePresentation !== 1) return node;
+      // Children are a public React composition boundary, including children
+      // passed through other components. Never invoke those components ourselves.
+      if (!node.props.children) return node;
       return React.cloneElement(node, null, React.Children.map(node.props.children, enhance));
     }
     return enhance(result);
