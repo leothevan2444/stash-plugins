@@ -109,7 +109,7 @@
     const subscribed = Boolean(stateData.subscribed);
     const mutating = Boolean(store.state.mutatingById[cleanId]);
     const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
-    const bookmarkIcon = icons.faBookmark;
+    const bellIcon = icons.faBell;
 
     async function handleToggle() {
       try {
@@ -139,7 +139,7 @@
     },
     mutating
       ? h('span', { className: 'spinner-border spinner-border-sm', role: 'status', 'aria-hidden': true })
-      : h(Icon, { icon: bookmarkIcon }));
+      : h(Icon, { icon: bellIcon }));
   }
 
   function PerformerDetailMojiIcon({ performerId }) {

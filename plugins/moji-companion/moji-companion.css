@@ -217,10 +217,15 @@
 }
 
 /* Performer detail integration */
+.name-icons .mc-detail-sub-icon svg {
+  font-size: 1.08em;
+}
+
 .name-icons .mc-detail-sub-icon.is-subscribed,
 .name-icons .mc-detail-sub-icon.is-subscribed:hover,
 .name-icons .mc-detail-sub-icon.is-subscribed:focus {
   color: #b45309;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9));
 }
 
 .mc-detail-moji-link {

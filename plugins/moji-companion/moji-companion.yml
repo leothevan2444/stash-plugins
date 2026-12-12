@@ -1,6 +1,6 @@
 name: Moji Companion
 description: Connect Stash performer browsing and navigation with Moji subscriptions. Tested with Stash v0.31.1 and v0.32.0.
-version: "0.1.0"
+version: "0.1.1"
 url: https://github.com/leothevan2444/stash-plugins/tree/main/plugins/moji-companion
 ui:
   csp:

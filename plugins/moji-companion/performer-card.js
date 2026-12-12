@@ -9,6 +9,7 @@
   const { Button } = api.libraries.Bootstrap;
   const { Icon } = api.components;
   const icons = api.libraries.FontAwesomeSolid;
+  const regularIcons = api.libraries.FontAwesomeRegular || {};
   const useRevision = helpers.createRevisionHook(React, store);
 
   function useText() {
@@ -144,7 +145,7 @@
     }
 
     const subscribed = Boolean(data.subscribed);
-    const bookmarkIcon = icons.faBookmark;
+    const bellIcon = subscribed ? icons.faBell : (regularIcons.faBell || icons.faBell);
     const statusTitleParts = [
       subscribed ? t('Subscribed in Moji', '已在 Moji 订阅') : t('Not subscribed in Moji', '未在 Moji 订阅'),
       data.activity?.evaluationStatus
@@ -186,7 +187,7 @@
     },
     mutating
       ? h('span', { className: 'spinner-border spinner-border-sm mr-1', role: 'status', 'aria-hidden': true })
-      : (bookmarkIcon ? h(Icon, { icon: bookmarkIcon, className: 'mr-1' }) : null),
+      : (bellIcon ? h(Icon, { icon: bellIcon, className: 'mr-1' }) : null),
     subscribed ? t('Subscribed', '已订阅') : t('Subscribe', '订阅')));
   }
 
