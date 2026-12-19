@@ -1,6 +1,16 @@
 const { test, expect } = require('@playwright/test');
 const { mockLibrary } = require('./fixtures.cjs');
 
+async function openCompanionSettings(page) {
+  await page.goto('/settings?tab=plugins');
+  const group = page.locator('.setting-group').filter({ has: page.locator('#whisperjav-headless-companion') });
+  const toggle = group.locator('.setting-group-collapse-button');
+  await expect(toggle).toBeVisible();
+  await expect(group.locator('.wj-manager')).toBeHidden();
+  await toggle.click();
+  await expect(group.locator('.wj-manager')).toBeVisible();
+}
+
 for (const zh of [false,true]) test('WhisperJAV native scene and task controls ' + (zh?'Chinese':'English'), async ({page})=>{
   const errors = [], calls = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -147,7 +157,7 @@ for (const zh of [false,true]) test('WhisperJAV native scene and task controls '
   await modal.getByRole('button',{name:zh?'取消':'Cancel',exact:true}).click();
   expect(await player.evaluate(el=>el.isConnected)).toBe(true);
   expect(calls.filter(x=>x==='resume')).toHaveLength(1);
-  await page.goto('/settings?tab=plugins');
+  await openCompanionSettings(page);
   const manager = page.locator('.wj-manager');
   await centered(manager);
   releaseTasks();
@@ -332,7 +342,7 @@ test('WhisperJAV native reader follows a long track, aligns translations and pre
   expect(await cc.first().evaluate(el=>el.getBoundingClientRect().bottom < el.parentElement.getBoundingClientRect().top)).toBe(true);
   await expect(cc.last().locator('.spinner-border')).toHaveCount(1);
   expect(batches.some(ids=>ids.includes('1') && ids.includes('2'))).toBeTruthy();
-  await page.goto('/settings?tab=plugins');
+  await openCompanionSettings(page);
   await expect(page.locator('.wj-manager .wj-tasks nav')).toContainText('Page 1 · 0 entries');
   await page.locator('.wj-manager').getByText('Settings',{exact:true}).click();
   const timer=page.locator('#wj-setting-background');
@@ -389,7 +399,7 @@ for (const zh of [false,true]) test('WhisperJAV batch selection, preview and con
   await dialog.getByRole('button',{name:zh?'暂停':'Pause'}).click();
   await dialog.getByRole('button',{name:zh?'继续':'Resume'}).click();
   await expect(dialog.getByRole('button',{name:zh?'暂停':'Pause'})).toBeVisible();
-  await page.goto('/settings?tab=plugins');
+  await openCompanionSettings(page);
   await page.locator('.wj-manager').getByText('batch123').click();
   await expect(dialog).toContainText('1 / 2');
   expect(errors).toEqual([]);

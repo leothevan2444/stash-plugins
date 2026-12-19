@@ -289,6 +289,9 @@ test('settings configure Moji URL and API key, test connection, and expose origi
   await page.goto('/settings?tab=plugins');
   const section = page.locator('.setting-group').filter({ has: page.locator('#moji-companion') });
   await expect(section).toBeVisible();
+  await expect(section.locator('#mc-setting-moji-url')).toBeHidden();
+  await section.locator('.setting-group-collapse-button').click();
+  await expect(section.locator('#mc-setting-moji-url')).toBeVisible();
   await expect(section.locator('#mc-setting-moji-url')).toContainText('Not configured');
   await expect(section.locator('#mc-setting-api-key')).toContainText('Not configured');
   await expect(section.locator('.mc-origin-code')).toBeVisible();
@@ -313,21 +316,21 @@ test('settings configure Moji URL and API key, test connection, and expose origi
 
 test('settings connection test distinguishes 401, 403 origin, and incompatible Moji version', async ({ page }) => {
   await setupMoji(page, { mojiStatus: 401 });
-  await page.goto('/settings?tab=plugins');
+  await page.goto('/settings?tab=plugins#moji-companion');
   const section = page.locator('.setting-group').filter({ has: page.locator('#moji-companion') });
   await section.getByRole('button', { name: 'Test connection' }).click();
   await expect(section.locator('.mc-connection-status')).toContainText('HTTP 401');
 
   await page.unrouteAll({ behavior: 'wait' });
   await setupMoji(page, { mojiStatus: 403 });
-  await page.goto('/settings?tab=plugins');
+  await page.goto('/settings?tab=plugins#moji-companion');
   await section.getByRole('button', { name: 'Test connection' }).click();
   await expect(section.locator('.mc-connection-status')).toContainText('HTTP 403');
   await expect(section.locator('.mc-connection-status')).toContainText('Access & Auth');
 
   await page.unrouteAll({ behavior: 'wait' });
   await setupMoji(page, { incompatibleVersion: true });
-  await page.goto('/settings?tab=plugins');
+  await page.goto('/settings?tab=plugins#moji-companion');
   await section.getByRole('button', { name: 'Test connection' }).click();
   await expect(section.locator('.mc-connection-status')).toContainText('does not support');
 });

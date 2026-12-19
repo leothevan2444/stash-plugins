@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Collapse the plugin settings group by default and open it when targeted by a direct settings link.
+
 ## 0.5.0
 
 - Synchronize scene browser-tab titles with Original/Translation display and cached title changes.

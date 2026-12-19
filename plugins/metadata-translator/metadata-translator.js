@@ -37,12 +37,11 @@
     }
     return visit(rest.at(-1));
   });
-  // Expand only Metadata Translator's native settings group on first render, and provide
-  // a stable anchor for management links without injecting settings-page DOM.
+  // Keep the native group collapsed unless a management link targets it.
   api.patch.before('SettingGroup', (props, ...rest) => {
     const taskGroup = props.settingProps?.heading === 'Metadata Translator' && React.Children.toArray(props.children).some(child => React.isValidElement(child) && child.props.heading === 'Resume translation queue');
     if (taskGroup) return [{ ...props, children: h(React.Fragment, null, React.Children.map(props.children, child => React.isValidElement(child) && child.props.heading === 'Resume translation queue' ? h(controls.RecoveryTaskSetting, { element: child, key: child.key }) : child), h(controls.LibraryActions, { native: true })) }, ...rest];
     const translator = React.Children.toArray(props.children).some(child => React.isValidElement(child) && child.props.pluginID === 'metadata-translator');
-    return [translator ? { ...props, collapsible: true, collapsedDefault: false, settingProps: { ...props.settingProps, id: 'metadata-translator' } } : props, ...rest];
+    return [translator ? { ...props, collapsible: true, collapsedDefault: root.location?.hash !== '#metadata-translator', settingProps: { ...props.settingProps, id: 'metadata-translator' } } : props, ...rest];
   });
 })(globalThis);

@@ -60,7 +60,7 @@
     const hooksRow = items.find(isHookRow);
     const children = hooksRow ? items.filter(child=>child !== hooksRow).map(child=>
       child === own ? React.cloneElement(child,{wjHooksRow:hooksRow}) : child) : props.children;
-    return [{...props,children,collapsible:true,collapsedDefault:false,settingProps:{...props.settingProps,id}},...rest];
+    return [{...props,children,collapsible:true,collapsedDefault:true,settingProps:{...props.settingProps,id}},...rest];
   });
 
   if (!Tab?.Pane || !Nav?.Link) return;

@@ -11,7 +11,7 @@ UI-only Stash plugin that brings Moji performer subscription status, quick subsc
 
 ## Configuration and Cross-Origin Setup
 
-1. Open **Settings → Plugins → Moji Companion** in Stash.
+1. Open **Settings → Plugins** in Stash and expand **Moji Companion**.
 2. Set **Moji URL** to the address your browser uses to open Moji (for example `http://192.168.1.10:8080` or `https://moji.example.com`).
 3. If Moji login is enabled, set **API key** (sent via the `ApiKey` header, never in URL query strings).
 4. If Stash and Moji use different addresses, add the Stash origin shown in **Cross-origin access** to Moji **Settings → System → Access & Auth**.

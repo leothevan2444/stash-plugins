@@ -14,6 +14,8 @@ Read [the root Agent guide](../AGENTS.md) for the workflow, [frontend guidance](
 
 ## Native integration and readable UI
 
+Keep plugin groups collapsed by default on the Plugins page. Direct links to a specific settings group may expand that group.
+
 The plugin should feel like part of Stash. This led to native settings groups/tabs, Bootstrap controls and dialogs, native icon/button styles, native menus and Toasts instead of a separate application-style management page. It does not justify replacing native playback or navigation.
 
 Management space is intentionally compact: centered tabs, little top padding, stable layout when switching tabs, constrained content scrolling and list-level actions beside pagination. Hints explain the action rather than defaults or implementation. Long prompts/parameter values show summaries and open an editor; long feedback wraps without pushing buttons out of alignment.

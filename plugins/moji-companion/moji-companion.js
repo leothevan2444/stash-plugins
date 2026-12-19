@@ -85,7 +85,7 @@
     return [{
       ...props,
       collapsible: true,
-      collapsedDefault: false,
+      collapsedDefault: root.location?.hash !== '#moji-companion',
       settingProps: { ...props.settingProps, id: 'moji-companion' },
     }, ...rest];
   });

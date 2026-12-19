@@ -253,6 +253,9 @@ test('native plugin settings contain the complete manager', { tag: '@smoke' }, a
   await page.locator('#settings-menu-container').getByRole('tab', { name: 'Plugins', exact: true }).click();
   await expect(page).toHaveURL(/\/settings\?tab=plugins$/);
   const group = page.locator('.setting-group').filter({ has: page.locator('#metadata-translator') });
+  await expect(group.locator('.setting-group-collapse-button')).toBeVisible();
+  await expect(group.locator('.mt-page')).toBeHidden();
+  await group.locator('.setting-group-collapse-button').click();
   await expect(group.locator('.mt-page')).toBeVisible();
   await expect(group.getByRole('tab', { name: 'Tasks', exact: true })).toBeVisible();
   await group.getByRole('tab', { name: 'Tasks', exact: true }).focus();
@@ -1670,7 +1673,7 @@ test('legacy React subscription fallback updates controls and survives navigatio
   await expect(card.locator('.card-section-title')).toHaveText('Translated title 1');
   await toggle(page).click();
   await expect(card.locator('.card-section-title')).toHaveText('Example film 1');
-  await page.goto('/settings?tab=plugins');
+  await page.goto('/settings?tab=plugins#metadata-translator');
   await expect(page.locator('.mt-page')).toBeVisible();
   await expect(toggle(page)).toHaveText('Original');
   await page.goto('/scenes?disp=0');
@@ -1695,7 +1698,7 @@ test('manager mounts without native settings and survives disable and re-enable'
     }
     await route.fulfill({ response, json: result });
   });
-  await page.goto('/settings?tab=plugins');
+  await page.goto('/settings?tab=plugins#metadata-translator');
   const group = page.locator('.setting-group').filter({ has: page.locator('h3').filter({ hasText: /^Metadata Translator \(/ }) });
   const manager = group.locator('.mt-page');
   await expect(manager).toBeVisible();
@@ -1742,7 +1745,7 @@ test('whole-library task entry previews incremental scope and requires confirmat
 
 test('whole-library preparation follows task events and cancellation never confirms', async ({ page }) => {
   const { calls, state } = await translator(page, { config: { auto_translate: false }, preparingLibrary: true });
-  await page.goto('/settings?tab=plugins');
+  await page.goto('/settings?tab=plugins#metadata-translator');
   await page.locator('.mt-page').getByRole('button', { name: 'Complete library translations…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Complete library translations', exact: true });
   await expect(dialog.getByRole('status')).toContainText('Checking your library');
@@ -1783,7 +1786,7 @@ test('queue recovery runs on entry and worker failure without creating translati
 test('whole-library dialog fits a narrow viewport and reports preparation in task history', async ({ page }) => {
   const { calls } = await translator(page, { config: { auto_translate: false }, jobs: [{ id: 'library-task', state: 'preparing', target_locale: 'en', created: Date.now(), total: 0, done: 0, failed: 0, pending: 0, library: { enqueued_scenes: 200, total_scenes: 10000, error: '' } }] });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/settings?tab=plugins');
+  await page.goto('/settings?tab=plugins#metadata-translator');
   const manager = page.locator('.mt-page'), row = manager.locator('.mt-job');
   await expect(row).toContainText('Preparing'); await expect(row).toContainText('200/10000');
   await expect(row.getByRole('button', { name: 'Cancel task', exact: true })).toBeEnabled();
@@ -1798,7 +1801,7 @@ test('whole-library dialog fits a narrow viewport and reports preparation in tas
 
 test('queue recovery pause stays visible in task history without automatic resubmission', async ({ page }) => {
  const {calls}=await translator(page,{config:{auto_translate:false},recoveryPaused:true});
- await page.goto('/settings?tab=plugins');
+ await page.goto('/settings?tab=plugins#metadata-translator');
  const alert=page.locator('.mt-page').getByRole('alert');
  await expect(alert).toContainText('Automatic recovery paused');
  await expect(alert).toContainText('Settings → Tasks');
@@ -1807,7 +1810,7 @@ test('queue recovery pause stays visible in task history without automatic resub
 
 test('whole-library action shares the task pagination footer without the queue hint', async ({ page }) => {
  await translator(page,{config:{auto_translate:false}});
- await page.setViewportSize({width:390,height:844});await page.goto('/settings?tab=plugins');
+ await page.setViewportSize({width:390,height:844});await page.goto('/settings?tab=plugins#metadata-translator');
  const manager=page.locator('.mt-page'), footer=manager.locator('.mt-pagination');
  await expect(footer.getByRole('button',{name:'Complete library translations…',exact:true})).toBeVisible();
  await expect(manager.getByText(/Translation uses the Stash task queue/)).toHaveCount(0);

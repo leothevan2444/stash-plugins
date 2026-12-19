@@ -92,7 +92,8 @@ for (const locale of ['en-GB', 'zh-CN']) {
       await page.goto('/settings?tab=plugins');
       const group = page.locator('.setting-group').filter({ has: checkbox });
       await expect(checkbox).toBeAttached();
-      if (!await checkbox.isVisible()) await group.locator('.setting-group-collapse-button').click();
+      await expect(checkbox).toBeHidden();
+      await group.locator('.setting-group-collapse-button').click();
       await expect(checkbox).toBeVisible();
     }
     await openSettings();

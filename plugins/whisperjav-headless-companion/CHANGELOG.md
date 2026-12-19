@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- Collapse the Companion group by default in Stash plugin settings.
+
 ## 0.4.1
 
 - Check Headless progress and subtitle delivery directly without adding a completed Stash task for every poll. Keep native uploads, targeted scans and manual synchronization available.

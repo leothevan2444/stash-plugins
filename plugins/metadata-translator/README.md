@@ -24,7 +24,7 @@ The package includes Linux amd64 and arm64 backends. It needs no additional cont
 
 ## Configure the service
 
-Open **Settings → Plugins → Metadata Translator → Settings**. The native plugin section contains the complete task, translation, and service-settings interface.
+Open **Settings → Plugins**, expand **Metadata Translator** and select **Settings**. The native plugin section contains the complete task, translation, and service-settings interface.
 
 1. Choose **Translation language**: **Follow interface language** or any language offered by Stash under **Settings → Interface → Basic settings → Language**. This single selection controls the translation target.
 2. Use **Edit → Confirm** to set an OpenAI-compatible **API base URL**, such as `http://ollama:11434/v1`, and a model name. Use **Fetch models** to retrieve the service’s full list and confirm a selection, or use **Edit** to enter a model manually. Listing requires a saved URL but does not require a configured model. The backend appends `/chat/completions` for translation. Addresses are resolved by the Stash server/container, not by the browser.
