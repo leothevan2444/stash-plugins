@@ -13,7 +13,7 @@ make dev
 
 `setup` installs the pinned Python dependencies into `.venv/`, runs `npm ci` for the JavaScript test tools, and creates `dev/.env` from `dev/.env.example` if it does not already exist. The first startup downloads the container images. The default Stash version is `v0.32.0`. To match your target instance, edit `STASH_IMAGE` in `dev/.env`, then run `make dev` again. Supported validation targets are `v0.31.1` and `v0.32.0`. Use separate state volumes or disposable instances when testing another version; do not reuse a newer version's database with an older image.
 
-Open `http://127.0.0.1:9998` and complete the initial Stash setup. Select `/data` as the media path, `/root/.stash/stash-go.sqlite` as the database, `/generated` for generated files, `/cache` for cache, and `/blobs` for binary data. Configuration is stored in `/root/.stash/config.yml`. Place a small set of test media in `.local/media/` on the host; this directory is mounted read-only in the containers. The two instances store their state separately in `.local/dev/` and `.local/accept/` and share the test media.
+Open `http://127.0.0.1:9998` and complete the initial Stash setup. Select `/data` as the media path, `/root/.stash/stash-go.sqlite` as the database, `/generated` for generated files, `/cache` for cache, and `/blobs` for binary data. Configuration is stored in `/root/.stash/config.yml`. Place a small set of test media in `.local/media/` on the host; both containers have write access to this directory. The two instances store their state separately in `.local/dev/` and `.local/accept/` and share the test media.
 
 Stash containers use the official image's default user and configuration path. Their state may be owned by root on the host. The source HTTP server and browser test containers run with your current UID/GID through `make`. All published ports bind only to `127.0.0.1`.
 
@@ -27,7 +27,7 @@ Each instance follows the [official Docker directory layout](https://docs.stasha
 | `generated/` | `/generated` | Screenshots, previews, sprites and transcodes |
 | `cache/` | `/cache` | Rebuildable cache |
 
-The shared `.local/media/` directory mounts at `/data` read-only. Preserve the state directories when recreating containers. Plugin data remains separate from installed package files and is not removed by package updates.
+The shared `.local/media/` directory mounts at `/data` with read and write access. Changes to files, including subtitle additions and deletions, affect both instances. Each instance maintains its own library index. Preserve the state directories when recreating containers. Plugin data remains separate from installed package files and is not removed by package updates.
 
 ## Adding plugins and testing changes
 
@@ -173,3 +173,16 @@ Starting or stopping local services and editing CI files do not push commits or 
 - Plugin source cannot be reached: use `http://source:8080/main/index.yml` in the installation test instance. Run `make serve` and inspect the source logs with `docker compose --env-file dev/.env -f dev/compose.yml --profile acceptance logs source`.
 
 References: [Stash plugin documentation](https://docs.stashapp.cc/in-app-manual/plugins/) and [Docker installation documentation](https://docs.stashapp.cc/installation/docker/).
+
+## Subtitle integration
+
+`make build-backend` produces both plugins' Linux amd64 and arm64 binaries. Run `make test-whisperjav` with host FFmpeg and Docker on Linux. For each compatibility target, run the following after `make build`.
+
+```sh
+.venv/bin/python tests/whisperjav_acceptance.py --image stashapp/stash:v0.31.1
+.venv/bin/python tests/whisperjav_acceptance.py --image stashapp/stash:v0.32.0
+```
+
+The harness creates a disposable Stash, synthetic video and mock Headless server. It installs the built ZIP through Stash and exercises extraction, restart recovery via the timer executable, conflict handling, cache reuse, targeted scanning and native caption retrieval. Browser tests stub plugin operations. Neither test needs a live translation provider.
+
+For manual checks use dedicated synthetic media in `.local/dev/subtitles` or `.local/accept/subtitles` mounted at `/subtitle-test` in the corresponding container. Add that path to its library and scan it when needed. You can also use existing test videos in the shared writable `/data` mount. See the [companion guide](../plugins/whisperjav-headless-companion/README.md) for timer setup and shutdown.

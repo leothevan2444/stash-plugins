@@ -16,6 +16,7 @@ The source becomes available after GitHub Pages is enabled and deployment succee
 
 | Plugin | Features |
 | --- | --- |
+| [WhisperJAV Headless Companion](plugins/whisperjav-headless-companion/README.md) | Generate and translate subtitles for one scene at a time, save sidecars and check native playback. |
 | [Metadata Translator](plugins/metadata-translator/README.md) | Translate scene titles and details with a browser display switch, manual/batch work, and on-demand translation. |
 | [JAV Enhancer](plugins/jav-enhancer/README.md) | Scene codes and performer names in grid, list, and preview wall views; prominent codes and titles on scene detail pages. |
 
@@ -47,7 +48,7 @@ Complete the initial Stash setup at `http://127.0.0.1:9998`. Put test media in `
 | Development | `http://127.0.0.1:9998` | Repository source mounted read-only; reload plugins and refresh after edits. |
 | Acceptance | `http://127.0.0.1:9996` | ZIP packages installed from the local plugin source. |
 
-The instances keep separate settings and databases and share read-only test media. Start the acceptance instance with `make accept`, then add `http://source:8080/main/index.yml` in its plugin settings. After rebuilding packages, update the installed plugin in Stash and refresh the browser.
+The instances keep separate settings and databases and share writable test media. Start the acceptance instance with `make accept`, then add `http://source:8080/main/index.yml` in its plugin settings. After rebuilding packages, update the installed plugin in Stash and refresh the browser.
 
 ```bash
 make check test build  # Validate metadata and syntax, run unit tests, and build packages

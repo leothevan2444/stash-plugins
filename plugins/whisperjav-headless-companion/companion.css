@@ -1,0 +1,19 @@
+.wj-manager { min-width: 0; padding: .25rem 0; }
+.wj-manager fieldset, .wj-tasks { margin-top: .5rem; }
+.wj-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .5rem 1rem; }
+.wj-fields .form-group { margin: 0; min-width: 0; }
+.wj-wide { grid-column: 1 / -1; }
+.wj-wide summary { cursor: pointer; margin: .5rem 0; }
+.wj-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.wj-modal .modal-body, .wj-tasks td { overflow-wrap: anywhere; }
+.wj-tasks td:nth-child(2) { max-width: 18rem; }
+.wj-fields option { background-color: Canvas; color: CanvasText; }
+.wj-panel { padding: .5rem; overflow-wrap: anywhere; }
+.wj-panel h5 { margin: 1rem 0 .5rem; }
+.wj-job { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; padding: .4rem 0; }
+.wj-settings .setting > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.wj-settings .setting > div:last-child { min-width: 0; }
+.wj-settings .input-control { max-width: 100%; }
+#wj-setting-background [role=status] { white-space: nowrap; }
+#wj-setting-background > div:last-child { flex: 0 0 auto; }
+.wj-panel .form-control { max-width: 100%; }

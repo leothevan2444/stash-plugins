@@ -1,0 +1,22 @@
+name: WhisperJAV Headless Companion
+description: Generate, translate and manage scene subtitles with WhisperJAV Headless.
+version: "0.1.0"
+url: https://github.com/leothevan2444/stash-plugins/tree/main/plugins/whisperjav-headless-companion
+interface: raw
+exec:
+  - sh
+  - '{pluginDir}/backend.sh'
+tasks:
+  - name: Synchronize subtitles
+    description: Check pending subtitle work and recover interrupted transfers.
+    defaultArgs:
+      operation: sync
+ui:
+  javascript:
+    - core.js
+    - settings.js
+    - tasks.js
+    - scene.js
+    - whisperjav-headless-companion.js
+  css:
+    - companion.css

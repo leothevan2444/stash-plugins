@@ -44,12 +44,14 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: '1.24.4'
-          cache-dependency-path: backend/metadata-translator/go.sum
+          cache-dependency-path: 'backend/*/go.sum'
       - run: make setup
       - run: docker compose --env-file dev/.env -f dev/compose.yml --profile acceptance config --quiet
       - run: git diff --check
+      - name: Install FFmpeg for synthetic subtitle tests
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - name: Unit, package and real-Stash integration tests
-        run: make check test build test-integration
+        run: make check test build test-integration test-whisperjav
       - name: Full browser regression
         run: make test-ui
         timeout-minutes: 12

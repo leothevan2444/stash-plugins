@@ -1,0 +1,411 @@
+package main
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+)
+
+type Job struct {
+	ID, Scene, File, Code, Label, Stamp, Server, Mode string
+	Options                                           Options
+	Source                                            Caption
+	Track                                             int
+	Limit, Created                                    int64
+	Status, Stage, RemoteID, Problem, RemoteError     string
+	Percent                                           *float64
+	Attempt, Warnings, Failures                       int
+	Active, Cancel, TranslationRetry                  bool
+	Artifacts                                         []Artifact
+}
+
+func (a *App) lock(name string) func() {
+	f, e := os.OpenFile(filepath.Join(a.dir, name+".lock"), os.O_CREATE|os.O_RDWR, 0600)
+	check(e, "storage")
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		f.Close()
+		fail("busy")
+	}
+	return func() { f.Close() }
+}
+func (a *App) submit(p Payload) any {
+	if !slices.Contains([]string{"generate", "both", "translate"}, p.Mode) || !slices.Contains([]string{"srt", "vtt"}, p.Options.Format) {
+		fail("input")
+	}
+	m := a.media(p.Scene, p.File, true)
+	if m.Stamp == "" {
+		fail("ambiguous")
+	}
+	c := a.capabilities()
+	o := p.Options
+	if p.Mode != "generate" && len(c.Providers) == 0 {
+		fail("translation")
+	}
+	j := Job{ID: fmt.Sprintf("%x", rand.Text()), Scene: m.Scene.ID, File: m.File.ID, Stamp: m.Stamp, Server: a.cfg.URL, Code: strings.TrimSpace(m.Scene.Code), Label: strings.TrimSpace(m.Scene.Code + " " + m.Scene.Title), Mode: p.Mode, Options: o, Created: now(), Limit: c.Max_upload_mb << 20, Status: "pending", Active: true, Artifacts: []Artifact{}}
+	if p.Mode == "translate" {
+		j.Source = m.sub(p.Source, p.Hash)
+		if j.Source.State == "invalid" {
+			fail("subtitle")
+		}
+		if o.Language == "" {
+			fail("language")
+		}
+	} else {
+		if len(m.Tracks) == 0 {
+			fail("audio")
+		}
+		j.Track = -1
+		for i, t := range m.Tracks {
+			if p.Track == t.Index || p.Track < 0 && (i == 0 || t.Disposition.Default == 1) {
+				j.Track = t.Index
+			}
+		}
+		if j.Track < 0 {
+			fail("audio")
+		}
+	}
+	probe, err := os.CreateTemp(filepath.Dir(m.File.Path), ".wj-check-*")
+	check(err, "directory_check_failed")
+	probe.Close()
+	check(os.Remove(probe.Name()), "directory_check_failed")
+	defer a.lock("submit")()
+	var prior string
+	e := a.db.QueryRow("SELECT body FROM jobs WHERE file=? AND due IS NOT NULL", j.File).Scan(&prior)
+	if e == nil {
+		old := decode(prior)
+		if old.Mode == j.Mode && old.Options == o && old.Track == j.Track && old.Source.Hash == j.Source.Hash && old.Server == j.Server && old.Stamp == j.Stamp {
+			return old
+		}
+		fail("busy")
+	}
+	if e != sql.ErrNoRows {
+		check(e, "storage")
+	}
+	a.exec("INSERT INTO jobs(id,scene,file,body,due) VALUES(?,?,?,?,0)", j.ID, j.Scene, j.File, encode(j))
+	a.dispatch()
+	return j
+}
+func decode(s string) Job { var j Job; check(json.Unmarshal([]byte(s), &j), "storage"); return j }
+func (a *App) get(id string) Job {
+	var body string
+	var cancel bool
+	check(a.db.QueryRow("SELECT body,cancel FROM jobs WHERE id=?", id).Scan(&body, &cancel), "missing")
+	j := decode(body)
+	j.Cancel = cancel
+	return j
+}
+func (a *App) save(j Job, next int64) {
+	var due any
+	if j.Active {
+		due = next
+	}
+	_, e := a.db.Exec("UPDATE jobs SET body=?,due=? WHERE id=?", encode(j), due, j.ID)
+	check(e, "busy")
+}
+func (a *App) list(p Payload) M {
+	var total, active int
+	check(a.db.QueryRow("SELECT count(*),count(due) FROM jobs WHERE (?='' OR scene=?)", p.Scene, p.Scene).Scan(&total, &active), "storage")
+	rows, e := a.db.Query("SELECT body,cancel FROM jobs WHERE (?='' OR scene=?) ORDER BY rowid DESC LIMIT 20 OFFSET ?", p.Scene, p.Scene, max(0, p.Page-1)*20)
+	check(e, "storage")
+	defer rows.Close()
+	items := []Job{}
+	for rows.Next() {
+		var s string
+		var cancel bool
+		check(rows.Scan(&s, &cancel), "storage")
+		j := decode(s)
+		j.Cancel = cancel
+		items = append(items, j)
+	}
+	check(rows.Err(), "storage")
+	if p.Scene == "" && len(items) > 0 {
+		a.sceneCodes(items)
+	}
+	return M{"Items": items, "Total": total, "Active": active}
+}
+func (a *App) dispatch() bool {
+	var id string
+	e := a.db.QueryRow("SELECT id FROM jobs WHERE due<=? ORDER BY due,rowid LIMIT 1", now()).Scan(&id)
+	if e == sql.ErrNoRows {
+		return false
+	}
+	check(e, "storage")
+	// One queued worker per instance. Expire abandoned dispatches after a restart.
+	r := a.exec("INSERT INTO kv VALUES('dispatch',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(kv.v AS INTEGER)<=?", now()+90, now())
+	if n, _ := r.RowsAffected(); n == 0 {
+		return true
+	}
+	j := a.get(id)
+	var out struct{ RunPluginTask string }
+	a.gql(`mutation($args:Map!,$description:String!){runPluginTask(plugin_id:"`+plugin+`",task_name:"Synchronize subtitles",description:$description,args_map:$args)}`, M{"args": M{"operation": "worker"}, "description": "WhisperJAV · " + j.Label}, &out)
+	return true
+}
+func (a *App) worker() any {
+	defer a.lock("worker")()
+	defer a.set("dispatch", "0")
+	var id string
+	e := a.db.QueryRow("SELECT id FROM jobs WHERE due<=? ORDER BY due,rowid LIMIT 1", now()).Scan(&id)
+	if e == sql.ErrNoRows {
+		return false
+	}
+	check(e, "storage")
+	j := a.get(id)
+	delay := int64(5)
+	func() {
+		defer func() {
+			if err := recover(); err != nil {
+				j.Problem = safe(err)
+				j.Failures++
+				if transient(j.Problem) {
+					delay = int64(min(300, 5<<min(6, j.Failures)))
+				} else {
+					j.Active = false
+				}
+			}
+		}()
+		j.Problem = ""
+		a.advance(&j)
+		j.Failures = 0
+	}()
+	a.save(j, now()+delay)
+	if !j.Active && (j.Status == "canceled" || j.Problem == "limit" || j.Problem == "http_413" || j.Problem == "http_422") {
+		os.Remove(a.input(j))
+	}
+	return true
+}
+func transient(code string) bool {
+	return slices.Contains([]string{"network", "http_503", "http_502", "http_504", "http_429", "stash"}, code)
+}
+func (a *App) input(j Job) string { return filepath.Join(a.dir, "temp", j.ID) }
+func (a *App) advance(j *Job) {
+	if j.Server != a.cfg.URL {
+		fail("server_changed")
+	}
+	// A completed task can finish local scans after the remote record expires.
+	if j.Status == "succeeded" || j.Status == "failed" {
+		j.Active = false
+		if !j.Cancel {
+			a.syncArtifacts(j)
+		}
+		return
+	}
+	if j.RemoteID == "" {
+		if j.Cancel && j.Status != "uploading" {
+			j.Status = "canceled"
+			j.Active = false
+			return
+		}
+		m := a.media(j.Scene, j.File, false)
+		if m.Stamp != j.Stamp {
+			fail("changed")
+		}
+		path := a.input(*j)
+		if j.Status != "uploading" {
+			j.Status = "preparing"
+			a.save(*j, now()+90)
+			a.extract(m, j, path)
+			if a.get(j.ID).Cancel {
+				j.Status = "canceled"
+				j.Active = false
+				return
+			}
+			if a.media(j.Scene, j.File, false).Stamp != j.Stamp {
+				fail("changed")
+			}
+			j.Status = "uploading"
+			a.save(*j, now()+90)
+		}
+		j.RemoteID = a.upload(j, path)
+		j.Status = "queued"
+		a.save(*j, now()+5)
+		os.Remove(path)
+	}
+	var r Remote
+	route := "tasks/" + j.RemoteID
+	a.api("GET", route, &r)
+	if r.ID != j.RemoteID {
+		fail("response")
+	}
+	j.Cancel = a.get(j.ID).Cancel
+	if !j.Cancel && j.Status == "retrying" && r.Status == "failed" && r.Attempt == j.Attempt {
+		var reply any
+		a.api("POST", route+"/retry", &reply)
+		j.Status = "queued"
+		return
+	}
+	if j.Cancel && (r.Status == "queued" || r.Status == "running") {
+		var reply any
+		a.api("POST", route+"/cancel", &reply)
+		j.Status = "canceling"
+		return
+	}
+	j.Status = r.Status
+	j.Stage = r.Stage
+	j.Percent = r.Progress.Percent
+	j.Attempt = r.Attempt
+	j.TranslationRetry = r.Translation_retry
+	j.RemoteError = remoteError(r.Error)
+	j.Warnings = len(r.Warnings)
+	switch j.Status {
+	case "queued", "running", "canceling":
+		j.Active = true
+	case "failed", "succeeded", "canceled":
+		j.Active = false
+	default:
+		fail("response")
+	}
+	if j.Cancel || j.Status == "canceled" {
+		return
+	}
+	for _, x := range r.Artifacts {
+		if !identifier.MatchString(x.ID) || x.Format != j.Options.Format || !langCode.MatchString(x.Language) || (x.Role != "original" && x.Role != "translation") {
+			continue
+		}
+		if slices.ContainsFunc(j.Artifacts, func(v Artifact) bool { return v.ID == x.ID }) {
+			continue
+		}
+		x = Artifact{ID: x.ID, Role: x.Role, Language: x.Language, Format: x.Format, Size: x.Size, Partial: x.Partial, State: "pending"}
+		if x.Partial {
+			x.State = "partial"
+		}
+		j.Artifacts = append(j.Artifacts, x)
+	}
+	if j.Status == "succeeded" && len(j.Artifacts) == 0 {
+		j.Problem = "empty"
+	}
+	a.syncArtifacts(j)
+}
+func (a *App) syncArtifacts(j *Job) {
+	for i := range j.Artifacts {
+		x := &j.Artifacts[i]
+		if x.State == "pending" || x.State == "scanning" {
+			a.syncOne(j, x, false)
+		}
+		if transient(x.Problem) {
+			x.Attempts++
+			if x.Attempts <= 3 {
+				if x.Scan != "" {
+					x.State = "scanning"
+				} else {
+					x.State = "pending"
+				}
+				j.Active = true
+			}
+		}
+		if x.State == "scanning" {
+			j.Active = true
+		}
+	}
+}
+func (a *App) action(op string, p Payload) any {
+	if op == "cancel" {
+		a.exec("UPDATE jobs SET cancel=1,due=0 WHERE id=? AND due IS NOT NULL", p.ID)
+		return a.dispatch()
+	}
+	defer a.lock("worker")()
+	if op == "clear" {
+		if !p.Confirm {
+			fail("confirm")
+		}
+		rows, err := a.db.Query(`DELETE FROM jobs WHERE due IS NULL AND json_extract(body,'$.Status') IN ('succeeded','canceled') AND NOT EXISTS (SELECT 1 FROM json_each(body,'$.Artifacts') WHERE json_extract(value,'$.State') NOT IN ('synced','written','partial')) RETURNING body`)
+		check(err, "storage")
+		defer rows.Close()
+		for rows.Next() {
+			var body string
+			check(rows.Scan(&body), "storage")
+			cleared := decode(body)
+			for _, x := range cleared.Artifacts {
+				os.Remove(a.cache(cleared.ID, x.ID))
+			}
+			os.Remove(a.input(cleared))
+		}
+		check(rows.Err(), "storage")
+		return true
+	}
+	j := a.get(p.ID)
+	if j.Server != a.cfg.URL {
+		fail("server_changed")
+	}
+	switch op {
+	case "retry":
+		if j.Active {
+			fail("busy")
+		}
+		if j.Status == "failed" {
+			j.Status = "retrying"
+		} else if j.RemoteID == "" && (j.Problem == "limit" || j.Problem == "http_413" || j.Problem == "http_422") {
+			j.Status = "pending"
+			j.Limit = a.capabilities().Max_upload_mb << 20
+		} else if j.Problem == "" || j.Problem == "empty" {
+			fail("input")
+		}
+		j.Active = true
+		j.Problem = ""
+		a.save(j, 0)
+		a.exec("UPDATE jobs SET cancel=0 WHERE id=?", j.ID)
+		return a.dispatch()
+	case "replace", "resync":
+		defer a.lock("submit")()
+		var other int
+		check(a.db.QueryRow("SELECT count(*) FROM jobs WHERE file=? AND id<>? AND due IS NOT NULL", j.File, j.ID).Scan(&other), "storage")
+		if other > 0 {
+			fail("busy")
+		}
+		if j.Cancel {
+			fail("input")
+		}
+		for i := range j.Artifacts {
+			x := &j.Artifacts[i]
+			if x.ID != p.Source || x.Partial {
+				continue
+			}
+			if op == "replace" && (!p.Confirm || x.State != "conflict" || x.Existing != p.Hash) {
+				fail("confirm")
+			}
+			x.Attempts = 0
+			a.syncOne(&j, x, op == "replace")
+			if x.State == "scanning" {
+				j.Active = true
+			}
+			a.save(j, now()+5)
+			return j
+		}
+	}
+	fail("missing")
+	return nil
+}
+
+// Resolve the visible page in one request, preserving historical tooltips.
+func (a *App) sceneCodes(jobs []Job) {
+	ids := make([]string, 0, len(jobs))
+	for _, j := range jobs {
+		if !slices.Contains(ids, j.Scene) {
+			ids = append(ids, j.Scene)
+		}
+	}
+	var out struct {
+		FindScenes struct{ Scenes []struct{ ID, Code string } }
+	}
+	// Stash can be unavailable during startup. Keep the saved code in that case.
+	defer func() {
+		if err := recover(); err != nil && safe(err) != "stash" {
+			panic(err)
+		}
+	}()
+	a.gql(`query($ids:[ID!]){findScenes(ids:$ids,filter:{per_page:-1}){scenes{id code}}}`, M{"ids": ids}, &out)
+	for i := range jobs {
+		jobs[i].Code = ""
+		for _, s := range out.FindScenes.Scenes {
+			if s.ID == jobs[i].Scene {
+				jobs[i].Code = strings.TrimSpace(s.Code)
+				break
+			}
+		}
+	}
+}

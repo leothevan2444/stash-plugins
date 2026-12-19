@@ -1,0 +1,24 @@
+name: whisperjav-wake
+services:
+  timer:
+    image: alpine:3.22
+    restart: unless-stopped
+    read_only: true
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      STASH_URL: ${STASH_URL:-http://stash-dev:9999}
+      STASH_API_KEY: ${STASH_API_KEY:-}
+    volumes:
+      - type: bind
+        source: ${COMPANION_BINARY:-../plugins/whisperjav-headless-companion/bin/linux-amd64/whisperjav-headless-companion}
+        target: /companion
+        read_only: true
+        bind:
+          create_host_path: false
+    entrypoint: ["/companion", "wake"]
+networks:
+  default:
+    external: true
+    name: ${STASH_NETWORK:-stash-plugins-local_default}

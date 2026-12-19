@@ -1,0 +1,252 @@
+"""Exercise native sidecar playback and the companion against disposable Stash."""
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.request
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(image):
+    uploads = []
+    ready = threading.Event()
+    expired = threading.Event()
+    name = 'whisperjav-headless-companion'
+    arch = {'x86_64': 'amd64', 'aarch64': 'arm64'}[platform.machine()]
+    binary = ROOT / 'plugins' / name / 'bin' / f'linux-{arch}' / name
+    sample = b'1\n00:00:00,000 --> 00:00:01,000\nSynthetic caption\n\n'
+
+    class Headless(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def send(self, value):
+            data = value if isinstance(value, bytes) else json.dumps(value).encode()
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers['Content-Length']))
+            uploads.append((self.path, self.headers.get('Idempotency-Key'), body))
+            self.send({'id': str(len(uploads))})
+
+        def do_GET(self):
+            if self.path in ('/index.yml', '/' + name + '.zip'):
+                self.send((ROOT / '_site/main' / self.path[1:]).read_bytes())
+            elif expired.is_set() and '/tasks/' in self.path:
+                self.send_error(410)
+            elif self.path.endswith('/status'):
+                self.send({'ready': True})
+            elif self.path.endswith('/capabilities'):
+                self.send({'max_upload_mb': 20, 'pipelines': {'balanced': {'available': True}},
+                           'providers': {'mock': {'models': ['test']}}})
+            elif '/artifacts/' in self.path:
+                self.send(sample)
+            else:
+                ident = self.path.split('/')[-1]
+                if not ready.is_set():
+                    self.send({'id': ident, 'status': 'running'})
+                    return
+                if ident == '3':
+                    self.send({'id': ident, 'status': 'succeeded', 'artifacts': [
+                        {'id': 'orig', 'format': 'srt', 'language': 'ja', 'size': len(sample), 'role': 'original'},
+                        {'id': 'trans', 'format': 'srt', 'language': 'fr', 'size': len(sample), 'role': 'translation'}]})
+                    return
+                lang = 'ja' if ident == '1' else 'zh'
+                self.send({'id': ident, 'status': 'succeeded', 'artifacts': [
+                    {'id': ident, 'format': 'srt', 'language': lang, 'size': len(sample),
+                     'role': 'original' if lang == 'ja' else 'translation'}]})
+
+    service = ThreadingHTTPServer(('127.0.0.1', 0), Headless)
+    threading.Thread(target=service.serve_forever, daemon=True).start()
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    container = 'whisperjav-headless-companion-check-' + uuid.uuid4().hex[:10]
+    state_root = ROOT / '.local'
+    state_root.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='whisperjav-check-', dir=state_root) as directory:
+        state = Path(directory)
+        media = state / 'media'
+        media.mkdir()
+        container_started = False
+        try:
+            # Use a non-root custom path to verify the backend follows Stash's supplied directory.
+            # Integration tests must also run on a clean runner before any UI tests.
+            subprocess.run(['docker', 'run', '-d', '--pull=missing', '--name', container, '--network', 'host', '--user', f'{os.getuid()}:{os.getgid()}', '-e', f'STASH_PORT={port}', '-e', 'STASH_HOST=127.0.0.1', '-e', 'STASH_CONFIG_FILE=/config/config.yml', '-e', 'HOME=/config', '-e', 'USER=whisperjav-test', '-v', f'{state}:/config', '-w', '/config', image], check=True, capture_output=True, text=True)
+            container_started = True
+            endpoint = f'http://127.0.0.1:{port}/graphql'
+
+            def gql(query, variables=None):
+                request = urllib.request.Request(endpoint, data=json.dumps({'query': query, 'variables': variables or {}}).encode(), headers={'Content-Type': 'application/json'})
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    result = json.load(response)
+                if result.get('errors'):
+                    raise AssertionError(result['errors'])
+                return result['data']
+
+            for _ in range(60):
+                try:
+                    gql('{systemStatus{status}}')
+                    break
+                except (OSError, ValueError):
+                    time.sleep(0.5)
+            else:
+                raise TimeoutError('Isolated Stash did not start')
+            gql('mutation($input:SetupInput!){setup(input:$input)}', {'input': {'configLocation': '/config/config.yml', 'stashes': [{'path': '/config/media', 'excludeVideo': False, 'excludeImage': True}], 'databaseFile': '/config/stash.sqlite', 'generatedLocation': '/config/generated', 'cacheLocation': '/config/cache', 'storeBlobsInDatabase': False, 'blobsLocation': '/config/blobs'}})
+            package = {'id': name, 'sourceURL': f'http://127.0.0.1:{service.server_port}/index.yml'}
+            install = gql('mutation($p:[PackageSpecInput!]!){installPackages(type:Plugin,packages:$p)}',
+                          {'p': [package]})['installPackages']
+            for _ in range(100):
+                result = gql('query($id:ID!){findJob(input:{id:$id}){status error}}',
+                             {'id': install})['findJob']
+                if result and result['status'] == 'FINISHED':
+                    break
+                assert not result or result['status'] not in ('FAILED', 'CANCELLED'), result
+                time.sleep(.2)
+            else:
+                raise TimeoutError('Plugin installation')
+            gql('mutation{reloadPlugins}')
+            assert any(x['id'] == name for x in gql('{plugins{id}}')['plugins']), 'ZIP not installed'
+
+            def operation(name, payload=None):
+                result = gql('mutation($args:Map!){runPluginOperation(plugin_id:"whisperjav-headless-companion",args:$args)}', {'args': {'version': 1, 'operation': name, 'payload': payload or {}}})['runPluginOperation']
+                assert result['ok'], result
+                return result['data']
+
+
+            video = media / 'sample.mp4'
+            subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=s=320x240:d=3',
+                            '-f', 'lavfi', '-i', 'sine=duration=3', '-c:v', 'mpeg4', '-c:a', 'aac', str(video)], check=True)
+
+            def scan(path):
+                job = gql('mutation($input:ScanMetadataInput!){metadataScan(input:$input)}',
+                          {'input': {'paths': [path], 'rescan': True}})['metadataScan']
+                for _ in range(100):
+                    status = gql('query($id:ID!){findJob(input:{id:$id}){status error}}', {'id': job})['findJob']
+                    if status and status['status'] == 'FINISHED':
+                        return
+                    assert not status or status['status'] not in ['FAILED', 'CANCELLED'], status
+                    time.sleep(.2)
+                raise TimeoutError('scan')
+
+            def scene():
+                return gql('{findScenes{scenes{id files{id path} captions{language_code caption_type}}}}')['findScenes']['scenes'][0]
+
+            scan('/config/media')
+            item = scene()
+            sample = b'1\n00:00:00,000 --> 00:00:01,000\nSynthetic caption\n\n'
+            sub = media / 'sample.ja.srt'
+            sub.write_bytes(sample)
+            scan('/config/media/sample.ja.srt')
+            assert scene()['captions'], 'no caption after targeted scan'
+            url = endpoint.removesuffix('/graphql') + '/scene/' + item['id'] + '/caption?lang=ja&type=srt'
+            with urllib.request.urlopen(url, timeout=10) as response:
+                assert b'Synthetic caption' in response.read()
+            sub.unlink()
+            scan('/config/media/sample.mp4')
+            assert not scene()['captions'], 'stale caption after deletion'
+            print(image, 'native caption round trip passed', flush=True)
+            operation('settings.save', {'Settings': {'URL': f'http://127.0.0.1:{service.server_port}'}})
+            payload = {'Scene': item['id'], 'File': item['files'][0]['id'], 'Mode': 'generate',
+                       'Track': -1, 'Options': {'Language': 'japanese', 'Format': 'srt'}}
+            assert operation('scene', payload)['Tracks']
+
+            def finish():
+                for _ in range(80):
+                    subprocess.run([binary, 'once'], check=True, timeout=30,
+                                   env={'STASH_URL': endpoint.removesuffix('/graphql')})
+                    job = operation('jobs')['Items'][0]
+                    if not job['Active']:
+                        assert job['Status'] == 'succeeded', job
+                        return job['Artifacts'][0]
+                    time.sleep(.3)
+                raise AssertionError(job)
+
+            if os.getuid() != 0:
+                original_mode = media.stat().st_mode
+                media.chmod(0o555)
+                try:
+                    args = {'version': 1, 'operation': 'submit', 'payload': dict(payload, Mode='both')}
+                    reply = gql('mutation($args:Map!){runPluginOperation(plugin_id:"whisperjav-headless-companion",args:$args)}',
+                                {'args': args})['runPluginOperation']
+                    assert not reply['ok'] and reply['error'] == 'directory_check_failed', reply
+                    assert not uploads and operation('jobs')['Total'] == 0
+                finally:
+                    media.chmod(original_mode)
+            job = operation('submit', payload)
+            assert operation('submit', payload)['ID'] == job['ID']
+            for _ in range(100):
+                if operation('jobs')['Items'][0]['Status'] == 'running':
+                    break
+                time.sleep(.2)
+            else:
+                raise AssertionError('remote job not persisted')
+            subprocess.run(['docker', 'restart', container], check=True, capture_output=True)
+            for _ in range(60):
+                try:
+                    if gql('{systemStatus{status}}')['systemStatus']['status'] == 'OK':
+                        break
+                except (OSError, ValueError):
+                    pass
+                time.sleep(.5)
+            else:
+                raise TimeoutError('Stash did not restart')
+            ready.set()
+            artifact = finish()
+            assert operation('sync.status')['Recent'] and len(uploads) == 1
+            assert artifact['State'] == 'synced', artifact
+            assert sub.read_bytes() == sample
+            assert uploads[0][1] == job['ID'] and b'fLaC' in uploads[0][2] and b'ftyp' not in uploads[0][2]
+            source = operation('scene', payload)['Subs'][0]
+            assert source['Origin'] == 'original'
+            payload.update(Mode='translate', Source=source['Name'], Hash=source['Hash'])
+            target = media / 'sample.zh.srt'
+            target.write_bytes(sample.replace(b'Synthetic', b'Existing'))
+            operation('submit', payload)
+            artifact = finish()
+            assert artifact['State'] == 'conflict' and b'Existing' in target.read_bytes(), artifact
+            assert uploads[1][0].endswith('/translate') and sample in uploads[1][2]
+            expired.set()
+            target.unlink()
+            operation('resync', {'ID': operation('jobs')['Items'][0]['ID'], 'Source': artifact['ID']})
+            assert finish()['State'] == 'synced' and len(uploads) == 2
+            operation('delete', dict(payload, Confirm=True))
+            assert not sub.exists() and target.exists()
+            expired.clear()
+            payload.update(Mode='both', Options={'Language': 'japanese', 'Format': 'srt', 'Target': 'french'})
+            operation('submit', payload)
+            finish()
+            results = operation('jobs')['Items'][0]['Artifacts']
+            assert len(results) == 2 and all(x['State'] == 'synced' for x in results), results
+            assert sub.exists() and (media / 'sample.fr.srt').exists()
+            assert b'"enabled":true' in uploads[2][2]
+            operation('clear', {'Confirm': True})
+            assert operation('jobs')['Total'] == 0
+            origins = {s['Language']: s['Origin'] for s in operation('scene', payload)['Subs']}
+            assert origins == {'ja': 'original', 'zh': 'translation', 'fr': 'translation'}, origins
+            target.write_bytes(sample.replace(b'Synthetic', b'Edited'))
+            assert not next(s for s in operation('scene', payload)['Subs'] if s['Language'] == 'zh')['Origin']
+            print(image, 'audio-only submission, translation, safe recovery and deletion passed')
+        finally:
+            service.shutdown()
+            service.server_close()
+            if container_started:
+                subprocess.run(['docker', 'rm', '-f', container], check=True, capture_output=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--image', default='stashapp/stash:v0.32.0')
+    run(parser.parse_args().image)

@@ -10,7 +10,7 @@ async function discardParameterChanges(page) {
 const defaultConfig = { language: 'zh-CN', scene_label: 'id', fields: ['title', 'details'], auto_translate: true, base_url: '', model: '', timeout: 60, concurrency: 2, max_retries: 2, custom_prompt: '', request_parameters: '' };
 async function translator(page, options = {}) {
   await page.addInitScript(() => localStorage.removeItem('metadata-translator.show'));
-  await mockLibrary(page, { reversePlugins: options.reverse, withoutJAV: options.withoutJAV, withTranslator: true, interfaceLanguage: options.interfaceLanguage, siteTitle: options.siteTitle, sceneOverrides: options.sceneOverrides, javConfig: options.javConfig });
+  await mockLibrary(page, { reversePlugins: options.reverse, withoutJAV: options.withoutJAV, withTranslator: true, withWhisper: options.companions, withMoji: options.companions, mojiConfig: options.companions ? {} : undefined, interfaceLanguage: options.interfaceLanguage, siteTitle: options.siteTitle, sceneOverrides: options.sceneOverrides, javConfig: options.javConfig });
   const calls = [], state = { releaseOperations: {}, config: { ...defaultConfig, ...options.config }, ready: !options.missing, secret: false, deleted: new Set(), preview: null, submitted: false };
   const metadataFor = id => options.sceneMetadata ? options.sceneMetadata[id] : { code: `ABP-${100 + Number(id)}`, title: `Example film ${id}` };
   const sceneRef = id => ({ id: String(id), code: metadataFor(id)?.code || '', title: metadataFor(id)?.title || '' });
@@ -1870,4 +1870,21 @@ test('native tab title follows localized scene suffixes without a translation fo
   await expect(page).toHaveTitle('ABP-101 · Example film 1 | 短片 | My library');
   await toggle(page).click();
   await expect(page).toHaveTitle('ABP-101 · Example film 1 | 短片 | My library');
+});
+
+for (const reverse of [false, true]) test('WhisperJAV native tab with all plugins, reversed=' + reverse, async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await translator(page, { reverse, companions: true });
+  await page.route('**/graphql', async route => {
+    const body = route.request().postDataJSON();
+    if (!body.query.includes('whisperjav-headless-companion')) return route.fallback();
+    const data = { Settings: { URL: '' }, Items: [], Active: 0 };
+    await route.fulfill({ json: { data: { runPluginOperation: { ok: true, data } } } });
+  });
+  await page.goto('/scenes/1');
+  await expect(page.locator('.jav-detail-code')).toHaveText('ABP-101');
+  await expect(page.locator('.scene-toolbar .mt-scene-translate')).toBeVisible();
+  await expect(page.locator('.wj-tab')).toBeVisible();
+  expect(errors).toEqual([]);
 });

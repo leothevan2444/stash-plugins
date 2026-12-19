@@ -89,3 +89,12 @@ Browser-tab enhancement composes through native title content and templates: JAV
 React 18 can render native Helmet instances before a suspended scene commits. A no-plugin v0.32.0 control reproduced a stale scene title after navigation. Delay scene title owners until layout commit, reset on Suspense hide/reveal, and key their mount to the native route. Capture the native scene suffix on an owner without an explicit template so ancestor registration order cannot change the active scene suffix. These changes are limited to the scene title subtree; preserve player identity and do not patch the host's global title registry. The native non-scene fallback can include the scene-section label or only the site title; the plugin must remove its scene code/title when leaving details.
 
 JAV Enhancer exposes a native plugin setting, **Show code in browser tabs**, enabled when unset. Disabling it restores native title behavior without changing cards, visible headings or independent title-display adapters. Use native BooleanSetting and automatic saving; keep its default and English/Chinese text consistent with runtime behavior.
+
+## WhisperJAV Headless Companion
+
+- First release scope covers a single scene, including generation, translation, writeback, native playback and restart recovery. Batch submission and automatic ingestion are separate future work.
+- Stash owns file selection and sidecars. Headless owns recognition, translation, model configuration and scheduling. Only extracted audio or the selected subtitle crosses that boundary. Never upload video.
+- The packaged Go backend persists tasks under the Stash configuration directory. A separate timer invokes Stash GraphQL so recovery continues without a browser. It has no media mount or Headless credentials.
+- Execution and local save status are separate. Preserve complete originals after translation failure and retry local delivery independently. Never silently replace an existing caption.
+- Use the native scene Subtitles tab for files and scene tasks. Keep generation and translation parameters in dialogs. Offer one generation dialog with translation checked by default and a separate action to translate an existing subtitle. Preserve standard filenames and store source attribution separately from task history. Always check directory access before submission and save complete results beside the selected video.
+- Use native setting rows with per-field saves. Report timer availability independently from provider connectivity and individual subtitle saves.

@@ -115,8 +115,8 @@ def build(root, output):
             plugin_id = manifest.stem
             relative = manifest.parent.relative_to(root).as_posix()
             inputs = [relative]
-            if plugin_id == "metadata-translator":
-                inputs += ["backend/metadata-translator", "scripts/build_metadata_translator.py"]
+            if plugin_id in ("metadata-translator", "whisperjav-headless-companion"):
+                inputs += [f"backend/{plugin_id}", "scripts/build_metadata_translator.py"]
             commit = git(root, "log", "-1", "--format=%h", "--", *inputs) or "uncommitted"
             timestamp = git(root, "log", "-1", "--format=%ct", "--", *inputs) or "0"
             updated = datetime.fromtimestamp(int(timestamp), timezone.utc).strftime("%Y-%m-%d %H:%M:%S")

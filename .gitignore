@@ -6,3 +6,4 @@ __pycache__/
 *.py[cod]
 node_modules/
 plugins/metadata-translator/bin/
+plugins/whisperjav-headless-companion/bin/

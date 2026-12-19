@@ -13,6 +13,7 @@ This guide supplements [the root instructions](../AGENTS.md). Read [adopted desi
 
 | Area | Files |
 | --- | --- |
+| WhisperJAV Headless Companion | `whisperjav-headless-companion/core.js`, `settings.js`, `tasks.js`, `scene.js`, registration in `whisperjav-headless-companion.js` |
 | JAV normalization/render adapters | `jav-enhancer/shared.js`, `shared.css` |
 | JAV grid/list/wall | `jav-enhancer/cards/<layout>.js`, matching CSS |
 | JAV scene headings, browser titles / registration | `jav-enhancer/scene-details.*`, `document-title.js`, `settings.js`, `jav-enhancer.js` |

@@ -19,6 +19,8 @@ Communicate with the user in Chinese. Write new repository documentation, code c
 | `plugins/metadata-translator/` | Translation display, actions, settings, synchronization and Raw Plugin launcher. |
 | `plugins/moji-companion/` | UI-only Stash performer subscription, check status and navigation integration with Moji. |
 | `backend/metadata-translator/` | Go provider integration, persistent translations, logical jobs and bounded native workers. |
+| `plugins/whisperjav-headless-companion/` | Scene subtitle actions, tasks, settings and Raw Plugin launcher. |
+| `backend/whisperjav-headless-companion/` | Audio extraction, Headless requests, sidecars, recovery and Stash-only timer. |
 | `scripts/plugins.py` | Manifest validation, package generation and version/checksum handling. |
 | `scripts/build_metadata_translator.py` | Static Linux amd64/arm64 backend builds. |
 | `scripts/update_local_plugins.py` | Native reload/update of local development and acceptance instances. |
@@ -53,7 +55,9 @@ make update-accept     # Build and update installed local-source packages
 make update-local      # Update both sequentially, preserving enablement
 ```
 
-Development mounts `plugins/` read-only. Acceptance installs ZIPs without a source mount. They have independent state in `.local/dev/` and `.local/accept/` and share read-only test media from `.local/media/` at `/data`. Read `dev/.env`/Compose for actual ports; do not assume defaults are current.
+After completing and validating code changes, run `make update-local` by default to refresh both persistent local instances unless the user asks to skip it. Verify the affected plugins on both instances and report any failures or skips. The updater skips missing packages. For a newly developed plugin, install its ZIP from the local source through Stash on acceptance and verify the installed version. Preserve existing enablement and package sources. Documentation-only changes do not require a refresh. This standing authorization covers the local development and acceptance instances only.
+
+Development mounts `plugins/` read-only. Acceptance installs ZIPs without a source mount. They have independent state in `.local/dev/` and `.local/accept/` and share writable test media from `.local/media/` at `/data`. Read `dev/.env`/Compose for actual ports; do not assume defaults are current.
 
 The host browser uses `http://127.0.0.1:9997/main/index.yml`; Stash inside Compose uses `http://source:8080/main/index.yml`. Do not interchange browser and container addresses. `make accept` builds/starts services but does not install an update. Refresh the browser after a reload/update. `make down` preserves local data; deleting state is a separate destructive action, not routine cleanup.
 

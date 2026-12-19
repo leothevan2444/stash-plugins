@@ -88,6 +88,7 @@ async function mockLibrary(page, options = {}) {
       // Enable translation only in tests that mock every Translator operation.
       if (!options.withTranslator) result.data.plugins = result.data.plugins.filter(plugin => plugin.id !== 'metadata-translator');
       if (options.withoutJAV) result.data.plugins = result.data.plugins.filter(plugin => plugin.id !== 'jav-enhancer');
+      if (!options.withWhisper) result.data.plugins = result.data.plugins.filter(plugin => plugin.id !== 'whisperjav-headless-companion');
       if (!options.withMoji) result.data.plugins = result.data.plugins.filter(plugin => plugin.id !== 'moji-companion');
       if (options.reversePlugins) result.data.plugins.reverse();
     }
