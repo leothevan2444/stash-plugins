@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0
+
+- Enable built-in background sync by default, respect manual stops and recover on UI activity or scene creation. Remove the standalone scheduler.
+- Read and compare subtitles alongside the player, follow playback and seek by timestamp.
+- Edit cue text with backups, file identity checks and source tracking.
+- Show caption languages and pending work above the specifications on home and grid cards.
+- Move scene task history and regeneration to the toolbar with queue and completion badges.
+- Toggle tracks in the external subtitle list and prefer the native default language.
+- Resume following after manual scrolling and edit one cue at a time by double-clicking.
+- Increase subtitle row height and icon size while keeping status inline. Keep playback controls inside the reader, center loading indicators and scroll smoothly.
+- Show page and entry counts with previous and next buttons. Remove the history clearing button and localize the native sync task.
+- Load sync status with settings and reuse recent capability checks.
+- Defer audio probing until generation and reuse the probe when reopening the dialog.
+
 ## 0.1.0
 
 - Generate and translate single-scene subtitles through WhisperJAV Headless.

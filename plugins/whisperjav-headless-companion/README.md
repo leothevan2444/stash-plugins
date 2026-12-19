@@ -7,13 +7,15 @@ Generate or translate subtitles for one scene from the **Subtitles** tab on a St
 1. Install the plugin and refresh Stash. The package includes a Linux amd64/arm64 backend. Use Stash v0.31.1 or v0.32.0 with FFmpeg and FFprobe available to Stash.
 2. Open **Settings → Plugins → WhisperJAV Headless Companion → Settings**. Set the Headless base URL without `/api/v1`. It must be reachable **from Stash**. For containers on a common network, use the Headless service name and internal port. Loopback in a Stash container refers to that container.
 3. Enter the optional Headless API key and choose **Test connection**. The notification shows the file size limit for each upload and the number of translation providers advertised by Headless. It does not test those providers. Confirm address and key edits in their dialogs. Default selections save immediately. Changing the service address clears the old key. Select defaults from the capabilities offered by the service. Empty optional fields use Headless defaults.
-4. Give Stash write access to the intended video directory for automatic saving. The plugin creates and removes an empty temporary file beside the video before submitting a task. If creation fails, submission stops before audio extraction or upload. Keep the Stash configuration directory persistent and allow temporary space for one extracted audio file. Set up the timer below for unattended recovery.
+4. Give Stash write access to the intended video directory for automatic saving. The plugin creates and removes an empty temporary file beside the video before submitting a task. If creation fails, submission stops before audio extraction or upload. Keep the Stash configuration directory persistent and allow temporary space for one extracted audio file. Background sync is enabled by default.
 
 Use a trusted Headless endpoint and a private network or HTTPS. Stash sends audio or subtitle text to Headless. Translation can send subtitle text to its configured provider. Headless manages model availability, remote file retention and provider credentials.
 
 ## Scene workflow
 
-Open the **Subtitles** tab on the scene page. Select a media file and choose **Generate subtitles**. **Translate subtitles** is checked each time the dialog opens. Uncheck it to transcribe only. Choose **Translate** on an existing sidecar to skip transcription. Review the input, language, format and optional models before submitting. Generation extracts the chosen audio stream as mono 16 kHz FLAC without media metadata. Translation uploads only the selected UTF-8 SRT or VTT. The service upload limit applies to the extracted input. Local subtitles are limited to 16 MiB each.
+Open the **Subtitles** tab on the scene page. Select a media file and choose **Generate subtitles**. The toolbar’s **Subtitles** shortcut opens generation directly when there is no task history. A clock or spinner indicates queued or running work and temporarily disables the shortcut. Check active work in plugin settings. When idle, the shortcut opens **Subtitle tasks** if any records exist. Choose **Regenerate** to review new parameters. A check mark means at least one recorded task succeeded. Check the file list for current availability. The settings task list shows 20 records per page. The pager stays visible, with unavailable directions disabled. **Translate subtitles** is checked each time the dialog opens. Uncheck it to transcribe only. Choose **Translate** on an existing sidecar to skip transcription. Review the input, language, format and optional models before submitting. Generation extracts the chosen audio stream as mono 16 kHz FLAC without media metadata. Translation uploads only the selected UTF-8 SRT or VTT. The service upload limit applies to the extracted input. Local subtitles are limited to 16 MiB each.
+
+Opening the tab lists subtitle files without probing audio. Opening generation checks available audio streams and service capabilities. Reopening the dialog for the same media selection within a minute reuses a successful audio probe. Submission checks the media and service again. Translating an existing subtitle skips audio probing.
 
 The plugin recognizes adjacent `film.srt` and `film.ja.srt` style files, also in VTT. Select the source language for an unlabeled file. Outputs use the video basename and Headless language code. Embedded tracks and symbolic links are unsupported. Resolve ambiguous same-basename videos before writing.
 
@@ -23,23 +25,27 @@ The tab identifies WhisperJAV transcriptions and translations using the media fi
 
 - Existing identical files are reused. A different subtitle in the same language stops automatic replacement. An exact filename conflict supports confirmed **Replace**. Resolve other naming or format conflicts manually.
 - The filesystem must support hard links for new files. Replacement and deletion back up the existing bytes first. Stash rescans the affected path. Only primary-file subtitles can be verified through the native caption endpoint. Reopen the scene to refresh an already loaded player.
-- Cancellation is cooperative. Completed writes remain. Clearing completed local history removes its cached copies while preserving library files, backups and remote history.
+- Cancellation is cooperative. Completed writes remain. The task list keeps completed records and their cached results.
 
-## Unattended recovery
+Settings reuse successful Headless capability checks for up to one minute in the current page. Changing the address or key clears the cache. **Test connection** always contacts Headless.
 
-Stash launches the plugin on demand. The scene and task views check active work. **Settings → Tasks → Synchronize subtitles** requests one recovery pass. For continuous recovery after closing the browser or restarting Stash, run one timer per instance.
+## Reading and editing
 
-The same packaged executable supports `wake` (every 30 seconds, with backoff up to five minutes) and `once` (one invocation for an external scheduler). Set `STASH_URL` and, when authentication is enabled, `STASH_API_KEY` in its environment. The timer calls only Stash GraphQL. It needs neither the library nor a Headless key. Check **Background sync** in settings. **Active** means Stash received a scheduled request in the last 90 seconds. **Check overdue** means the last request is older. **Not detected** means no scheduled request has been recorded. The status refreshes every 30 seconds while visible. Check individual tasks for actual save results.
+Click an SRT or VTT row in **External subtitles** to read it. A vertical bar marks the selected row. Click the selected row again to close the reader. For the primary file, the reader prefers the first Stash caption matching the browser language, then an indexed or readable track. Hover over an action icon to see its label. Choose **Compare** to the right of **Delete** on another row to display overlapping cues below the first track. The reader follows the primary video, highlights the current line and scrolls it smoothly into view unless the browser requests reduced motion. Click a timestamp to seek. The reader toolbar stays visible above the scrolling cues. Manual scrolling suspends **Follow playback** until 2.5 seconds after scrolling stops. Uncheck it to stay at your own position. The reader selection is independent of the player's caption menu.
 
-For the repository's local amd64 development instance, run from the repository root:
+Double-click a cue or press Enter on its text to edit that line. Opening another cue keeps previous changes in the draft. Save all changes together. Blank lines and timing arrows cannot be inserted. Subtitle timing, cue IDs, formatting outside the edited bodies and line endings are preserved. The original file is backed up before replacement. Files with out-of-order cues need correction before reading. Resolve any external changes before saving. Reopen the scene to refresh an already loaded player track.
 
-```sh
-make dev
-docker compose -f dev/whisperjav-wake.yml up -d
-docker compose -f dev/whisperjav-wake.yml logs --tail=20
-```
+## Card badges
 
-For another installation, download the [Compose example](https://github.com/leothevan2444/stash-plugins/blob/main/dev/whisperjav-wake.yml), set `STASH_NETWORK` to the existing Docker network, and set `COMPANION_BINARY` to the absolute host path of the executable from the ZIP under `bin/linux-amd64/` or `bin/linux-arm64/`. Ensure it is executable. Recreate the timer after replacing the executable. Stop it with `docker compose -f dev/whisperjav-wake.yml down` before stopping the local stack.
+Home and grid cards show a **CC** pill above the resolution and duration when Stash has indexed captions. Up to two language codes are displayed with a count for additional languages. A spinner indicates pending subtitle work. The tooltip lists languages, formats and recorded origins. Cards batch requests and use indexed metadata without opening files. The Subtitles tab verifies actual file contents.
+
+## Background sync
+
+The built-in Linux service checks pending work every 30 seconds and continues after the browser closes. No additional deployment is needed. After installing the plugin, refresh Stash to load the UI. The service starts automatically on that first load. Opening the plugin settings or submitting a task also checks the service. **Stop** in the plugin settings persists across restarts. Choose **Start** to enable it again. Stopping background checks leaves tasks intact. Open task views can still check active work.
+
+Stash v0.31.1 and v0.32.0 provide no plugin installation or startup hook. After a restart the first UI load, return to a visible page, browser reconnection or newly created scene can restore the service. If none of these events occurs, work may wait. Expand the hook summary below **Built-in background sync** in the plugin’s **Settings** tab to see the trigger. The scene creation hook only checks whether the service needs to start. It never submits a transcription or translation for the new scene. Multiple triggers share a nonblocking process lock.
+
+The service keeps the Stash plugin session in memory and exits when the plugin is disabled, removed or replaced. Open Stash again after upgrading. If the session becomes unusable, use **Restart** in plugin settings once the service has stopped. **Settings → Tasks → Sync progress** checks unfinished work once, including when automatic sync is stopped. The heading, button and explanation follow the Stash interface language (English or Chinese).
 
 ## Persistence and limits
 

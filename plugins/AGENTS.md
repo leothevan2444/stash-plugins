@@ -13,7 +13,7 @@ This guide supplements [the root instructions](../AGENTS.md). Read [adopted desi
 
 | Area | Files |
 | --- | --- |
-| WhisperJAV Headless Companion | `whisperjav-headless-companion/core.js`, `settings.js`, `tasks.js`, `scene.js`, registration in `whisperjav-headless-companion.js` |
+| WhisperJAV Headless Companion | `whisperjav-headless-companion/core.js`, `settings.js`, `tasks.js`, `cards.js`, `reader.js`, `scene.js`, registration in `whisperjav-headless-companion.js` |
 | JAV normalization/render adapters | `jav-enhancer/shared.js`, `shared.css` |
 | JAV grid/list/wall | `jav-enhancer/cards/<layout>.js`, matching CSS |
 | JAV scene headings, browser titles / registration | `jav-enhancer/scene-details.*`, `document-title.js`, `settings.js`, `jav-enhancer.js` |
@@ -38,6 +38,8 @@ Keep new feature logic in the responsible module. Extract shared helpers when th
 - Capability registries and broad per-feature error boundaries in [the compatibility document](../docs/plugin-compatibility.md) remain proposals. Do not claim they already exist or implement that separate architecture incidentally.
 
 ## Product behavior to preserve
+
+WhisperJAV Headless Companion restores its built-in service on UI activity and scene creation. Keep recovery triggers lightweight and coalesced. Preserve manual stops, the native synchronization task identity and the separation between work history and subtitle sources.
 
 JAV Enhancer is read-only and activates on a non-empty native `code`; it does not scrape, infer a code from a filename or require StashBox membership. Keep its selection/hover/rating-ribbon behavior as documented in [its README](jav-enhancer/README.md), including the same cards on the home page. Grid and wall performer lists use English commas, one-line truncation and links; do not reintroduce the wall's old two-name/`+N` restriction.
 

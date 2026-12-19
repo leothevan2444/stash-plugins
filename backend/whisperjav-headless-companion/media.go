@@ -155,8 +155,8 @@ func (a *App) media(scene, file string, probe bool) Media {
 	}
 	return m
 }
-func (a *App) inspect(p Payload) any {
-	m := a.media(p.Scene, p.File, true)
+func (a *App) inspect(p Payload, probe bool) any {
+	m := a.media(p.Scene, p.File, probe)
 	a.identifySources(&m)
 	return M{"Files": m.Scene.Files, "File": m.File.ID, "Primary": m.Primary, "Subs": m.Subs, "Tracks": m.Tracks, "Ambiguous": m.Stamp == ""}
 }
@@ -190,6 +190,9 @@ func (a *App) backup(data []byte, c Caption) {
 	}
 }
 func (a *App) manage(p Payload, op string) any {
+	if op == "delete" {
+		defer a.lock("worker")()
+	}
 	m := a.media(p.Scene, p.File, false)
 	c := m.sub(p.Source, p.Hash)
 	path := m.path(c.Name)

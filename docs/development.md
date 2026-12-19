@@ -183,6 +183,6 @@ References: [Stash plugin documentation](https://docs.stashapp.cc/in-app-manual/
 .venv/bin/python tests/whisperjav_acceptance.py --image stashapp/stash:v0.32.0
 ```
 
-The harness creates a disposable Stash, synthetic video and mock Headless server. It installs the built ZIP through Stash and exercises extraction, restart recovery via the timer executable, conflict handling, cache reuse, targeted scanning and native caption retrieval. Browser tests stub plugin operations. Neither test needs a live translation provider.
+The harness creates a disposable Stash, synthetic video and mock Headless server. It installs the built ZIP through Stash and exercises extraction, automatic startup on scene creation, concurrent recovery after restart, conflict handling, cache reuse, targeted scanning and native caption retrieval. Browser tests stub plugin operations. Neither test needs a live translation provider.
 
-For manual checks use dedicated synthetic media in `.local/dev/subtitles` or `.local/accept/subtitles` mounted at `/subtitle-test` in the corresponding container. Add that path to its library and scan it when needed. You can also use existing test videos in the shared writable `/data` mount. See the [companion guide](../plugins/whisperjav-headless-companion/README.md) for timer setup and shutdown.
+For manual checks use dedicated synthetic media in `.local/dev/subtitles` or `.local/accept/subtitles` mounted at `/subtitle-test` in the corresponding container. Add that path to its library and scan it when needed. You can also use existing test videos in the shared writable `/data` mount. See the [companion guide](../plugins/whisperjav-headless-companion/README.md) for automatic background sync and manual controls.

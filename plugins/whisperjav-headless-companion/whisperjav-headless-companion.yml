@@ -1,14 +1,20 @@
 name: WhisperJAV Headless Companion
 description: Generate, translate and manage scene subtitles with WhisperJAV Headless.
-version: "0.1.0"
+version: "0.2.0"
 url: https://github.com/leothevan2444/stash-plugins/tree/main/plugins/whisperjav-headless-companion
 interface: raw
 exec:
   - sh
   - '{pluginDir}/backend.sh'
+hooks:
+  - name: Resume background sync
+    triggeredBy:
+      - Scene.Create.Post
+    defaultArgs:
+      operation: scene.created
 tasks:
   - name: Synchronize subtitles
-    description: Check pending subtitle work and recover interrupted transfers.
+    description: If subtitle progress stops updating, check unfinished tasks once. This does not create new tasks.
     defaultArgs:
       operation: sync
 ui:
@@ -16,6 +22,8 @@ ui:
     - core.js
     - settings.js
     - tasks.js
+    - cards.js
+    - reader.js
     - scene.js
     - whisperjav-headless-companion.js
   css:

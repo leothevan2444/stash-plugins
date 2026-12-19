@@ -26,60 +26,73 @@
       mode ? h('details', { className: 'wj-wide' }, h('summary', null, t('Advanced options', '高级选项')),
         h('div', { className: 'wj-fields' }, ...advanced)) : h(React.Fragment, null, ...advanced));
   }
-  function SyncStatus() {
-    const t = useText(), [status, setStatus] = React.useState(null);
+  function SyncStatus({ initial }) {
+    const t = useText(), action = useAction();
+    const [status,setStatus] = React.useState(initial);
+    const [revision,refresh] = React.useReducer(n => n+1,0);
     React.useEffect(() => {
-      let ticket = 0, timer;
-      async function refresh() {
-        const current = ++ticket;
-        if (document.hidden) return;
-        const next = await rpc('sync.status').catch(() => ({ failed: true }));
-        if (current !== ticket) return;
+      let live = true, timer;
+      async function read() {
+        if (!live || document.hidden) return;
+        const next = await rpc('sync.status').catch(() => ({failed:true}));
+        if (!live) return;
         setStatus(next);
-        timer = setTimeout(refresh, 30000);
+        timer = setTimeout(read, (next.Running && (!next.Enabled || !next.Healthy)) ? 2500 : 30000);
       }
-      function visibility() {
-        clearTimeout(timer);
-        void refresh();
-      }
-      document.addEventListener('visibilitychange', visibility);
-      void refresh();
+      if (!revision && initial) timer = setTimeout(read, initial.Running && !initial.Healthy ? 2500 : 30000);
+      else void read();
+      function visible() { if (!document.hidden) refresh(); }
+      document.addEventListener('visibilitychange',visible);
       return () => {
-        ticket++;
+        live = false;
         clearTimeout(timer);
-        document.removeEventListener('visibilitychange', visibility);
+        document.removeEventListener('visibilitychange',visible);
       };
-    }, []);
-    const last = status?.Heartbeat;
-    const text = !status ? '…' : status.failed ? t('Unavailable', '无法获取状态') :
-      status.Recent ? t('Active', '正常运行') : last ? t('Check overdue', '检查超时') : t('Not detected','未检测到');
-    const hint = last ? t('Last scheduled check', '最近一次定时检查') + ' · ' + new Date(last * 1000).toLocaleString() : '';
-    return h(api.components.Setting, {
-      id: 'wj-setting-background', heading: t('Background sync', '后台同步状态'),
-      subHeading: h(React.Fragment, null,
-        status?.failed ? t('Could not read the timer status from Stash.', '无法从 Stash 获取定时器状态。') :
-        status?.Recent ? t('The timer can check subtitle tasks after you close the browser.', '关闭浏览器后，定时器仍可检查字幕任务。') :
-          last ? t('No scheduled check for over 90 seconds. Check the timer and its connection to Stash.', '超过 90 秒未收到定时请求，请检查定时器及其与 Stash 的连接。') :
-          t('Set up the timer to keep saving subtitles after you close the browser.', '如需关闭浏览器后继续自动保存字幕，请配置定时唤醒器。'),
-        hint && h('div', null, hint)),
-    }, h('span', { role: 'status', className: status?.Recent ? 'text-success' : last || status?.failed ? 'text-warning' : 'text-muted' }, text));
+    },[revision]);
+    const toggle = start => action.run(async () => {
+      await rpc(start ? 'sync.start' : 'sync.stop');
+      refresh();
+    });
+    const s = status || {};
+    const state = !status ? '…' : s.failed ? t('Unavailable','无法获取状态') :
+      !s.Enabled ? (s.Running ? t('Stopping','正在停止') : t('Stopped','已停止')) :
+      s.Healthy ? t('Running','正常运行') : !s.Running ? t('Interrupted','已中断') :
+      s.Internal ? t('Check overdue','检查超时') : t('Starting','正在启动');
+    const last = t('Last check','最近检查');
+    return h(React.Fragment,null,
+      h(api.components.Setting, {
+        id: 'wj-setting-background', heading: t('Built-in background sync','内置后台同步服务'),
+        subHeading: h(React.Fragment,null,
+          h('span',{role:'status',className:s.Healthy?'text-success':s.Enabled?'text-warning':'text-muted'},state),
+          s.Internal > 0 && ' · ' + last + ' ' + new Date(s.Internal*1000).toLocaleString(),
+          h('div',null,t('Sync starts automatically and continues after the browser closes. After a restart, opening Stash or adding a scene can resume it. If you stop it here, it stays off until you start it again.',
+            '默认自动启动，关闭浏览器后仍会同步。Stash 重启后，打开网页或新增影片可恢复服务。手动停止后，需在此重新启动。'))),
+      }, h('div',{className:'wj-actions'},
+        (!s.Enabled || !s.Running) && h(Button,{disabled:!status || s.failed || s.Running || action.busy,onClick:()=>toggle(true)},
+          s.Enabled?t('Restart','重新启动'):t('Start','启动')),
+        s.Enabled && h(Button,{variant:'secondary',disabled:action.busy,onClick:()=>toggle(false)},t('Stop','停止')))),
+      action.alert);
   }
 
-  function Settings() {
+  // Retain only service capabilities across tab changes. Always read settings and live status.
+  let cached;
+  function Settings({hooksRow}) {
     const t = useText(), action = useAction();
     const [cfg, set] = React.useState(null), [caps, setCaps] = React.useState(null);
     const toast = api.hooks.useToast();
     const generation = React.useRef(0);
-    async function checkConnection(announce) {
+    async function checkConnection(announce, url = cfg.Settings.URL) {
       const ticket = ++generation.current;
       try {
         const result = await rpc('test');
         if (ticket !== generation.current) return;
+        cached = {url, result, until: Date.now()+60000};
         setCaps(result);
         if (announce) toast.success(t('Connected to Headless. Upload limit per file: ', 'Headless 连接成功。单文件上传上限为 ') +
           result.Max_upload_mb + ' MiB' + t('. Translation providers: ', '，已配置的翻译服务数为 ') + Object.keys(result.Providers || {}).length);
       } catch (e) {
         if (ticket === generation.current) {
+          cached = null;
           setCaps(null);
           if (announce) toast.error(new Error(message(e.message, t)));
         }
@@ -88,25 +101,27 @@
     React.useEffect(() => {
       let live = true;
       void action.run(async () => {
-        const value = await rpc('settings.get');
+        const value = await rpc('settings.panel');
         if (!live) return;
         set(value);
-        if (value.Settings.URL) void checkConnection(false);
+        const url = value.Settings.URL;
+        if (url && cached?.url === url && cached.until > Date.now()) setCaps(cached.result);
+        else if (url) void checkConnection(false,url);
       });
       return () => { live = false; generation.current++; };
     }, []);
-    if (!cfg) return action.alert;
+    if (!cfg) return action.alert || h(w.Loading);
     const s = cfg.Settings;
     function save(patch, secret) {
       return action.run(async () => {
         const changed = 'URL' in patch || secret !== undefined;
-        if (changed) { generation.current++; }
+        if (changed) { generation.current++; cached = null; }
         await rpc('settings.save', { Settings: { ...s, ...patch }, Key: secret, ClearKey: secret === '' });
         const value = await rpc('settings.get');
         set(value);
         if (changed) {
           setCaps(null);
-          if (value.Settings.URL) void checkConnection(false);
+          if (value.Settings.URL) void checkConnection(false,value.Settings.URL);
         }
       });
     }
@@ -136,17 +151,18 @@
         id: 'wj-setting-connection', heading: t('Connection test','连接测试'),
       }, h(Button, { disabled: action.busy || !s.URL, onClick: () => action.run(() => checkConnection(true)) },
         t('Test connection','测试连接'))),
-      h(SyncStatus),
+      h(SyncStatus,{initial:cfg.Sync}),
+      hooksRow,
       h('fieldset', null, h('legend', { className: 'content h5 mb-0' }, t('Subtitle defaults', '字幕默认设置')),
         h(Options, { caps, value: s.Defaults, change: Defaults => save({ Defaults }), disabled: action.busy || !s.URL })));
   }
 
-  function Manager() {
+  function Manager({hooksRow}) {
     const t = useText(), [tab, set] = React.useState('jobs');
     return h('div', { className: 'wj-manager' },
       h(Nav, { variant: 'tabs', className: 'justify-content-center', activeKey: tab, onSelect: set },
         h(Nav.Link, { eventKey: 'jobs' }, t('Tasks','任务')), h(Nav.Link, { eventKey: 'settings' }, t('Settings','设置'))),
-      tab === 'jobs' ? h(w.ManagerTasks) : h(Settings));
+      tab === 'jobs' ? h(w.ManagerTasks) : h(Settings,{hooksRow}));
   }
   Object.assign(w, { Options, Manager });
 })(globalThis.WhisperJAVCompanion);

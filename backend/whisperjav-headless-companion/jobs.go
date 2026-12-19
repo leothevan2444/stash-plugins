@@ -38,7 +38,7 @@ func (a *App) submit(p Payload) any {
 	if !slices.Contains([]string{"generate", "both", "translate"}, p.Mode) || !slices.Contains([]string{"srt", "vtt"}, p.Options.Format) {
 		fail("input")
 	}
-	m := a.media(p.Scene, p.File, true)
+	m := a.media(p.Scene, p.File, p.Mode != "translate")
 	if m.Stamp == "" {
 		fail("ambiguous")
 	}
@@ -127,7 +127,21 @@ func (a *App) list(p Payload) M {
 	if p.Scene == "" && len(items) > 0 {
 		a.sceneCodes(items)
 	}
-	return M{"Items": items, "Total": total, "Active": active}
+	result := M{"Items": items, "Total": total, "Active": active}
+	if p.Scene != "" {
+		result["Configured"] = a.cfg.URL != ""
+		var completed bool
+		check(a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE scene=? AND due IS NULL
+			AND json_extract(body,'$.Status')='succeeded')`, p.Scene).Scan(&completed), "storage")
+		result["Completed"] = completed
+		result["Running"] = false
+		if active > 0 {
+			var running bool
+			check(a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE scene=? AND due IS NOT NULL AND (cancel=1 OR json_extract(body,'$.Status') NOT IN ('pending','queued')))`, p.Scene).Scan(&running), "storage")
+			result["Running"] = running
+		}
+	}
+	return result
 }
 func (a *App) dispatch() bool {
 	var id string

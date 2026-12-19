@@ -18,6 +18,9 @@
   function useJobs(scene) {
     const [page, setPage] = React.useState(1);
     const [list, error] = useRead('jobs', { Scene: scene, Page: page }, true);
+    React.useEffect(() => {
+      if (list && page > 1 && !list.Items.length) setPage(Math.max(1,Math.ceil(list.Total/20)));
+    },[list]);
     return { list, page, setPage, error, scene };
   }
   function ManagerTasks() {
@@ -32,7 +35,6 @@
       if (question && !window.confirm(question)) return;
       void action.run(async () => {
         await rpc(op, { ...payload, Confirm: !!question });
-        if (op === 'clear') setPage(1);
         notify();
       });
     }
@@ -59,7 +61,7 @@
     return h('div', { className: 'wj-tasks' },
       !job && note, !job && action.alert,
       scene && list && !rows.length && h('p', { className: 'text-muted' }, t('No subtitle tasks','暂无字幕任务')),
-      scene ? rows.map(j => h('div', { key: j.ID, className: 'wj-job' },
+      !scene && !list && !error ? h(w.Loading) : scene ? rows.map(j => h('div', { key: j.ID, className: 'wj-job' },
         h('button', { type: 'button', className: 'btn btn-link p-0', title: j.ID, onClick: () => select(j.ID) }, label(j.Mode,t)),
         h('span', null, status(j,t), j.Problem && ' ⚠'),
         h('small', { className: 'text-muted' }, new Date(j.Created*1000).toLocaleString()),
@@ -69,9 +71,12 @@
         h('tbody', null, rows.map(j => h('tr',{ key:j.ID },
           h('td',null,h('button',{ type:'button', className:'btn btn-link btn-sm p-0', title:j.ID, onClick:()=>select(j.ID) },j.ID.slice(0,8))),
           h('td',null,link(j,true)),h('td',null,label(j.Mode,t)),h('td',null,status(j,t),j.Problem && ' ⚠'),h('td',null,sync(j)),h('td',null,new Date(j.Created*1000).toLocaleString())))))) : h('p',{className:'text-muted'},t('No subtitle tasks','暂无字幕任务')),
-      h('div',{className:'wj-actions'},
-        !scene && button(t('Clear completed history','清理已完成记录'),()=>invoke('clear',{},t('Remove completed local records only? Subtitle files will be kept.','清理已完成的本地记录？字幕文件将保留。')),action.busy || !rows.length),
-        pages > 1 && h(React.Fragment,null,button('‹',()=>setPage(page-1),page<=1),page+' / '+pages,button('›',()=>setPage(page+1),page>=pages))), details);
+      (!scene || pages > 1) && h('nav',{className:'content wj-pagination','aria-label':t('Task pages','任务分页')},
+        h('span',{className:'text-muted small','aria-live':'polite'},
+          t('Page '+page+' · '+(list?.Total ?? 0)+' entries','第 '+page+' 页 · 共 '+(list?.Total ?? 0)+' 项')),
+        h('div',{className:'wj-actions my-0'},
+          button(t('Previous page','上一页'),()=>setPage(page-1),page<=1 || action.busy),
+          button(t('Next page','下一页'),()=>setPage(page+1),page>=pages || action.busy))), details);
   }
   Object.assign(w,{ Tasks, ManagerTasks, useJobs, label });
 })(globalThis.WhisperJAVCompanion);

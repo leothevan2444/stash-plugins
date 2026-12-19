@@ -17,3 +17,43 @@
 #wj-setting-background [role=status] { white-space: nowrap; }
 #wj-setting-background > div:last-child { flex: 0 0 auto; }
 .wj-panel .form-control { max-width: 100%; }
+.wj-manager > .wj-tasks { padding-inline: .75rem; }
+.scene-specs-overlay > .wj-badge:not(:last-child) {
+  position: absolute; right: 0; bottom: calc(100% + .25rem); margin: 0;
+  display: inline-flex; align-items: center; padding: .18rem .5rem;
+  border-radius: 999px; background: rgba(0,0,0,.72); color: #fff;
+  font-weight: 600; font-size: .8em; line-height: 1.25; text-shadow: none;
+  white-space: nowrap; letter-spacing: normal;
+}
+.wj-badge .spinner-border { width: .8em; height: .8em; }
+.wj-reader { margin-top: .8rem; }
+.wj-loading { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 5rem; }
+.wj-loading > .LoadingIndicator:not(.card-based) { padding: 0; }
+.wj-transcript { overflow: hidden; border: 1px solid rgba(128,144,160,.4); border-radius: .25rem; background-color: rgba(0,0,0,.13); }
+.wj-reader-toolbar { margin: 0; padding: .3rem .55rem; border-bottom: 1px solid rgba(128,144,160,.3); }
+.wj-reader-toolbar .form-check { margin: 0 auto 0 0; }
+.wj-lines { height: clamp(14rem, 40vh, 34rem); overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; }
+.wj-line { position: absolute; width: 100%; display: grid; grid-template-columns: auto minmax(0,1fr); align-items: start; padding: .55rem .4rem; gap: .65rem; white-space: pre-wrap; border-left: .18rem solid transparent; }
+.wj-line[aria-current] { background: rgba(64,156,226,.17); border-left-color: var(--primary,#409ce2); }
+.wj-line button { font-variant-numeric: tabular-nums; }
+.wj-line textarea { min-height: 3rem; resize: vertical; }
+.wj-icon { position: relative; display: inline-flex; align-items: center; vertical-align: middle; }
+.wj-state { position: absolute; top: -.35em; right: -.5em; width: 1em; height: 1em; font-size: .6em; line-height: 1; pointer-events: none; }
+.wj-state svg { width: 1em; height: 1em; }
+.wj-state.spinner-border { border-width: .15em; }
+.wj-files.table-list { min-width: 0; margin-bottom: .5rem; }
+.wj-files .table { color: inherit; }
+.wj-files .wj-file td { color: inherit; height: 2.8rem; padding: .15rem .35rem; }
+.wj-files .wj-file td:first-child { padding: 0; }
+.wj-files .wj-file td:last-child { width: 1%; padding-inline: .2rem; }
+.wj-files .wj-origin { max-width: 0; width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wj-files .wj-file[aria-disabled=false] { cursor: pointer; }
+.wj-file[aria-selected=true] > td:first-child { box-shadow: inset .22rem 0 var(--primary,#409ce2); }
+.wj-select { width: 100%; padding: .22rem .5rem; border: 0; background: transparent; color: inherit; text-align: left; white-space: nowrap; }
+.wj-select:disabled { opacity: .7; }
+.wj-cue { cursor: text; }
+.wj-file-actions { display: flex; align-items: center; justify-content: flex-end; gap: .0625rem; }
+.wj-file-actions .wj-actions { display: contents; }
+.wj-file-actions .btn { width: 1.85rem; height: 1.85rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.wj-file-actions .btn svg { font-size: 1.25em; }
+.wj-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; }

@@ -6,6 +6,10 @@
   const { Button, Modal, Alert, Form } = api.libraries.Bootstrap;
   const id = 'whisperjav-headless-companion';
   const errors = {
+    edit_scan: ['Saved to disk. Stash could not start a scan. Rescan the media file.', '字幕已保存，但未能启动扫描。请重新扫描媒体文件。'],
+    timer: ['Could not start background sync.', '无法启动后台同步服务。'],
+    cue_text: ['Remove empty lines and timing arrows from the subtitle text.', '字幕正文中不能有空行或时间轴箭头。'],
+    subtitle_order: ['Check the subtitle timing and cue order.', '请检查字幕时间及排列顺序。'],
     address: ['Configure a valid HTTP or HTTPS service address.', '请配置有效的 HTTP 或 HTTPS 服务地址。'],
     network: ['Cannot reach Headless from Stash. Check the address and network.', 'Stash 无法连接 Headless，请检查地址及网络。'],
     http_401: ['Check the Headless API key.', '请检查 Headless API Key。'],
@@ -60,10 +64,21 @@
     }
     return { run, busy, reset: () => setError(''), alert: error && h(Alert, { variant: 'danger', dismissible: true, onClose: () => setError('') }, error) };
   }
+  function Loading() {
+    const { LoadingIndicator } = api.components;
+    return h('div',{className:'wj-loading'},
+      LoadingIndicator ? h(LoadingIndicator, { message: '' }) :
+        h(api.libraries.Bootstrap.Spinner, { animation: 'border', role: 'status' }));
+  }
   function dialog(title, body, footer, close, size = 'lg') {
     return h(Modal, { show: true, onHide: close, centered: true, scrollable: true, size, 'aria-label': title, className: 'wj-modal' },
       h(Modal.Header, { closeButton: true }, h(Modal.Title, null, title)),
       h(Modal.Body, null, body), footer && h(Modal.Footer, null, footer));
+  }
+  function iconButton(icon, title, onClick, disabled, {pressed, danger} = {}) {
+    return h(Button, {type:'button',size:'sm',className:danger ? 'minimal text-danger' : pressed ? 'active' : 'minimal',
+      variant:pressed ? 'primary' : 'secondary', title, 'aria-label':title, 'aria-pressed':pressed,
+      disabled, onClick}, h(api.components.Icon,{icon}));
   }
   function button(text, fn, disabled = false, variant = 'secondary') {
     return h(Button, { type: 'button', size: 'sm', variant, disabled, onClick: fn }, text);
@@ -78,6 +93,11 @@
     return setting
       ? h(api.components.Setting, { id: 'wj-setting-' + setting, heading: label }, control)
       : h(Form.Group, null, h(Form.Label, null, label), control);
+  }
+  function originLabel(origin,t) {
+    if (!origin) return t('External subtitle','外部字幕');
+    const role = origin.startsWith('original') ? t('Transcription','转写') : t('Translation','翻译');
+    return 'WhisperJAV · ' + role + (origin.endsWith('_edited') ? t(' (edited)','（已编辑）') : '');
   }
   const listeners = new Set();
   function notify() { listeners.forEach(fn => fn()); }
@@ -110,5 +130,5 @@
     }, [key, operation, poll, revision]);
     return [data, error];
   }
-  root.WhisperJAVCompanion = { api, React, h, id, useText, message, rpc, useAction, dialog, button, select, useRead, notify };
+  root.WhisperJAVCompanion = { api, React, h, id, useText, message, rpc, useAction, Loading, dialog, iconButton, button, select, useRead, notify, originLabel };
 })(globalThis);

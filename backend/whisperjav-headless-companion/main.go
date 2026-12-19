@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	_ "modernc.org/sqlite"
 	"net"
@@ -35,8 +34,11 @@ type Settings struct {
 	Defaults Options
 }
 type Payload struct {
+	Stamp                                    string
+	Edits                                    []Edit
+	IDs                                      []string
 	ID, Scene, File, Source, Hash, Mode, Key string
-	ClearKey, Confirm, Heartbeat             bool
+	ClearKey, Confirm                        bool
 	Track                                    int
 	Page                                     int
 	Settings                                 Settings
@@ -47,10 +49,10 @@ type Request struct {
 	Payload   Payload
 }
 type App struct {
-	db                       *sql.DB
-	dir, base, stashKey, key string
-	cookie                   *http.Cookie
-	cfg                      Settings
+	db             *sql.DB
+	dir, base, key string
+	cookie         *http.Cookie
+	cfg            Settings
 }
 
 var client = &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -71,8 +73,8 @@ func check(e error, code string) {
 func now() int64 { return time.Now().Unix() }
 func main() {
 	syscall.Umask(0077)
-	if len(os.Args) > 1 && (os.Args[1] == "wake" || os.Args[1] == "once") {
-		wake(os.Args[1] == "once")
+	if len(os.Args) > 1 && os.Args[1] == "timer" {
+		runTimer()
 		return
 	}
 	reply := M{"version": 1, "ok": false}
@@ -86,7 +88,7 @@ func main() {
 		Server Connection `json:"server_connection"`
 		Args   Request
 	}
-	check(json.NewDecoder(io.LimitReader(os.Stdin, 1<<20)).Decode(&in), "input")
+	check(json.NewDecoder(io.LimitReader(os.Stdin, 2*maxSub)).Decode(&in), "input")
 	c := in.Server
 	if !filepath.IsAbs(c.Dir) || c.Port < 1 {
 		fail("input")
@@ -101,8 +103,18 @@ func main() {
 		c.Scheme = "http"
 	}
 	a := &App{dir: filepath.Join(c.Dir, "plugin-data", plugin), base: c.Scheme + "://" + net.JoinHostPort(c.Host, strconv.Itoa(c.Port)), cookie: c.SessionCookie}
+	if in.Args.Operation == "scene.created" {
+		// Stash waits for hooks. Never open the full database or call GraphQL here.
+		reply["data"] = a.tryTimer()
+		reply["ok"] = true
+		return
+	}
 	a.open()
 	defer a.db.Close()
+	switch in.Args.Operation {
+	case "submit", "retry", "resync", "replace", "sync", "settings.panel":
+		a.tryTimer()
+	}
 	reply["data"] = a.handle(in.Args)
 	reply["ok"] = true
 }
@@ -164,9 +176,6 @@ func (a *App) gql(q string, vars M, out any) {
 	if a.cookie != nil {
 		req.AddCookie(a.cookie)
 	}
-	if a.stashKey != "" {
-		req.Header.Set("ApiKey", a.stashKey)
-	}
 	r, e := client.Do(req)
 	check(e, "stash")
 	defer r.Body.Close()
@@ -188,39 +197,25 @@ func address(s string) string {
 	}
 	return s
 }
-func wake(once bool) {
-	a := App{base: address(os.Getenv("STASH_URL")), stashKey: os.Getenv("STASH_API_KEY")}
-	delay := 30 * time.Second
-	for {
-		ok := func() (ok bool) {
-			defer func() { recover() }()
-			var out struct{ RunPluginOperation struct{ OK bool } }
-			a.gql(`mutation{runPluginOperation(plugin_id:"`+plugin+`",args:{operation:"sync",payload:{Heartbeat:true}})}`, nil, &out)
-			return out.RunPluginOperation.OK
-		}()
-		if !ok {
-			fmt.Fprintln(os.Stderr, "Stash synchronization unavailable")
-			if once {
-				os.Exit(1)
-			}
-			delay = min(5*time.Minute, delay*2)
-		} else {
-			delay = 30 * time.Second
-		}
-		if once {
-			return
-		}
-		time.Sleep(delay)
-	}
-}
 func (a *App) handle(req Request) any {
 	p := req.Payload
 	switch req.Operation {
+	case "settings.panel":
+		return M{"Settings": a.cfg, "Configured": a.key != "", "Sync": a.timerStatus()}
 	case "settings.get":
 		return M{"Settings": a.cfg, "Configured": a.key != ""}
 	case "sync.status":
-		last, _ := strconv.ParseInt(a.value("heartbeat"), 10, 64)
-		return M{"Heartbeat": last, "Recent": last > 0 && now()-last <= 90}
+		return a.timerStatus()
+	case "sync.start":
+		a.set("timer_enabled", "1")
+		a.ensureTimer()
+		return a.timerStatus()
+	case "sync.stop":
+		a.set("timer_enabled", "0")
+		return a.timerStatus()
+	case "resume":
+		a.ensureTimer()
+		return true
 	case "settings.save":
 		c := p.Settings
 		c.URL = address(c.URL)
@@ -234,8 +229,12 @@ func (a *App) handle(req Request) any {
 		return true
 	case "test":
 		return a.capabilities()
-	case "scene":
-		return a.inspect(p)
+	case "cards":
+		return a.cards(p.IDs)
+	case "subtitles.read", "subtitles.save":
+		return a.subtitles(p, req.Operation == "subtitles.save")
+	case "scene", "scene.files":
+		return a.inspect(p, req.Operation == "scene")
 	case "download", "delete":
 		return a.manage(p, req.Operation)
 	case "submit":
@@ -245,9 +244,6 @@ func (a *App) handle(req Request) any {
 	case "cancel", "retry", "resync", "replace", "clear":
 		return a.action(req.Operation, p)
 	case "sync":
-		if p.Heartbeat {
-			a.set("heartbeat", strconv.FormatInt(now(), 10))
-		}
 		return a.dispatch()
 	case "worker":
 		return a.worker()

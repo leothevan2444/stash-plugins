@@ -123,17 +123,45 @@ func TestOfflineSyncAndCleanup(t *testing.T) {
 func TestBackgroundSyncStatus(t *testing.T) {
 	a := testApp(t)
 	status := func() M { return a.handle(Request{Operation: "sync.status"}).(M) }
-	a.handle(Request{Operation: "sync"})
-	if status()["Heartbeat"] != int64(0) {
-		t.Fatal("browser request recorded as scheduled check")
+	if status()["Enabled"] != true || status()["Running"] != false {
+		t.Fatal("sync should default to enabled before the first trigger")
 	}
-	a.handle(Request{Operation: "sync", Payload: Payload{Heartbeat: true}})
-	if status()["Recent"] != true {
-		t.Fatal("missed scheduled check")
+	a.handle(Request{Operation: "sync.stop"})
+	if status()["Enabled"] != false || a.hookEnabled() {
+		t.Fatal("manual stop must survive automatic triggers")
 	}
-	a.set("heartbeat", fmt.Sprint(now()-91))
-	if status()["Recent"] != false {
-		t.Fatal("stale heartbeat still shown as current")
+	a.handle(Request{Operation: "resume"})
+	if status()["Running"] != false {
+		t.Fatal("resume overrode manual stop")
+	}
+	a.set("timer_enabled", "1")
+	lock := a.timerLock()
+	defer lock.Close()
+	cold := &App{dir: a.dir}
+	if !cold.tryTimer() || cold.db != nil || !cold.hookEnabled() {
+		t.Fatal("hook should leave the active timer alone")
+	}
+}
+
+func TestTimerRecoveryPolicy(t *testing.T) {
+	a := testApp(t)
+	responses := make(chan string, 1)
+	responses <- "{}"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, <-responses)
+	}))
+	defer server.Close()
+	a.base = server.URL
+	if keep, healthy := a.timerTick(); !keep || healthy {
+		t.Fatal("a temporary Stash failure should back off without reporting success")
+	}
+	responses <- encode(M{"data": M{"plugins": []M{{"id": plugin, "enabled": true}}}})
+	if keep, healthy := a.timerTick(); !keep || !healthy || a.value("timer_last") == "" {
+		t.Fatal("timer did not recover after a temporary Stash failure")
+	}
+	responses <- encode(M{"data": M{"plugins": []M{{"id": plugin, "enabled": false}}}})
+	if keep, healthy := a.timerTick(); keep || healthy {
+		t.Fatal("a disabled plugin should release the singleton lock")
 	}
 }
 
@@ -154,5 +182,45 @@ func TestImportSourcesOnce(t *testing.T) {
 	a.identifySources(&m)
 	if m.Subs[0].Origin != "" {
 		t.Fatal("deleted record was recreated")
+	}
+}
+
+func TestEditCueBodyOnly(t *testing.T) {
+	for _, s := range []string{
+		"\ufeff1\r\n00:00:01,100 --> 00:00:03,500\r\nfirst\r\n\r\n2\r\n00:00:03,600 --> 00:00:04,000\r\nsecond\r\n",
+		"WEBVTT\n\nNOTE before cue\nunchanged\n\ncue-1\n00:01.100 --> 00:03.500 align:start\nfirst\n\n00:03.600 --> 00:04.000\nsecond\n",
+	} {
+		lines := parseLines([]byte(s))
+		if len(lines) != 2 || lines[0].Start != 1.1 || lines[0].End != 3.5 || lines[1].Text != "second" {
+			t.Fatal(lines)
+		}
+		text := "new\nsecond line"
+		replaced := rewrite([]byte(s), lines, []Edit{{0, text}})
+		if strings.Contains(s, "\r\n") {
+			text = strings.ReplaceAll(text, "\n", "\r\n")
+		}
+		if string(replaced) != strings.Replace(s, "first", text, 1) {
+			t.Fatal("non-cue bytes changed")
+		}
+		for _, bad := range []string{"", " \n", "text\n\n2", "00:00 --> 00:01", "test\r"} {
+			expectFailure(t, "cue_text", func() { rewrite([]byte(s), lines, []Edit{{0, bad}}) })
+		}
+		expectFailure(t, "cue_text", func() { rewrite([]byte(s), lines, []Edit{{1, "same"}, {1, "again"}}) })
+	}
+}
+
+func TestSceneHistoryAcrossPages(t *testing.T) {
+	a := testApp(t)
+	a.exec("INSERT INTO jobs(id,scene,body) VALUES('done','1',?)", encode(Job{ID: "done", Status: "succeeded"}))
+	for i := 0; i < 20; i++ {
+		a.exec("INSERT INTO jobs(id,scene,body) VALUES(?,'1',?)", i, encode(Job{Status: "failed"}))
+	}
+	first := a.list(Payload{Scene: "1", Page: 1})
+	second := a.list(Payload{Scene: "1", Page: 2})
+	if first["Total"] != 21 || len(first["Items"].([]Job)) != 20 || first["Completed"] != true {
+		t.Fatal("expected a full first page and a completion badge")
+	}
+	if rows := second["Items"].([]Job); len(rows) != 1 || rows[0].ID != "done" {
+		t.Fatal("expected the oldest record on the second page")
 	}
 }

@@ -1886,5 +1886,7 @@ for (const reverse of [false, true]) test('WhisperJAV native tab with all plugin
   await expect(page.locator('.jav-detail-code')).toHaveText('ABP-101');
   await expect(page.locator('.scene-toolbar .mt-scene-translate')).toBeVisible();
   await expect(page.locator('.wj-tab')).toBeVisible();
+  await expect(page.locator('.scene-toolbar .wj-generate')).toBeVisible();
+  expect(await page.locator('.mt-scene-translate').evaluate(el=>!!el.parentElement.previousElementSibling?.querySelector('.wj-generate'))).toBe(true);
   expect(errors).toEqual([]);
 });

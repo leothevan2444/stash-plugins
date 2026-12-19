@@ -1,9 +1,9 @@
 """Exercise native sidecar playback and the companion against disposable Stash."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
-import platform
 import socket
 import subprocess
 import tempfile
@@ -21,8 +21,6 @@ def run(image):
     ready = threading.Event()
     expired = threading.Event()
     name = 'whisperjav-headless-companion'
-    arch = {'x86_64': 'amd64', 'aarch64': 'arm64'}[platform.machine()]
-    binary = ROOT / 'plugins' / name / 'bin' / f'linux-{arch}' / name
     sample = b'1\n00:00:00,000 --> 00:00:01,000\nSynthetic caption\n\n'
 
     class Headless(BaseHTTPRequestHandler):
@@ -126,6 +124,16 @@ def run(image):
                 return result['data']
 
 
+            def wait_timer(expected):
+                for _ in range(60):
+                    status = operation('sync.status')
+                    if status['Running'] == expected and status['Healthy'] == expected:
+                        return
+                    time.sleep(.15)
+                raise AssertionError(status)
+
+            assert operation('sync.status')['Enabled']
+            assert not operation('sync.status')['Running']
             video = media / 'sample.mp4'
             subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=s=320x240:d=3',
                             '-f', 'lavfi', '-i', 'sine=duration=3', '-c:v', 'mpeg4', '-c:a', 'aac', str(video)], check=True)
@@ -145,6 +153,9 @@ def run(image):
                 return gql('{findScenes{scenes{id files{id path} captions{language_code caption_type}}}}')['findScenes']['scenes'][0]
 
             scan('/config/media')
+            # No web UI or start command: only Scene.Create.Post can have started it.
+            wait_timer(True)
+            assert operation('jobs')['Total'] == 0 and not uploads
             item = scene()
             sample = b'1\n00:00:00,000 --> 00:00:01,000\nSynthetic caption\n\n'
             sub = media / 'sample.ja.srt'
@@ -159,14 +170,16 @@ def run(image):
             assert not scene()['captions'], 'stale caption after deletion'
             print(image, 'native caption round trip passed', flush=True)
             operation('settings.save', {'Settings': {'URL': f'http://127.0.0.1:{service.server_port}'}})
+            panel = operation('settings.panel')
+            assert panel['Settings']['URL'].endswith(str(service.server_port)) and 'Sync' in panel
             payload = {'Scene': item['id'], 'File': item['files'][0]['id'], 'Mode': 'generate',
                        'Track': -1, 'Options': {'Language': 'japanese', 'Format': 'srt'}}
+            assert not operation('scene.files', payload)['Tracks']
             assert operation('scene', payload)['Tracks']
 
             def finish():
                 for _ in range(80):
-                    subprocess.run([binary, 'once'], check=True, timeout=30,
-                                   env={'STASH_URL': endpoint.removesuffix('/graphql')})
+                    operation('sync')
                     job = operation('jobs')['Items'][0]
                     if not job['Active']:
                         assert job['Status'] == 'succeeded', job
@@ -193,6 +206,8 @@ def run(image):
                 time.sleep(.2)
             else:
                 raise AssertionError('remote job not persisted')
+            snapshot = operation('jobs', {'Scene': item['id']})
+            assert snapshot['Configured'] and snapshot['Running'] and snapshot['Active'] == 1
             subprocess.run(['docker', 'restart', container], check=True, capture_output=True)
             for _ in range(60):
                 try:
@@ -203,9 +218,29 @@ def run(image):
                 time.sleep(.5)
             else:
                 raise TimeoutError('Stash did not restart')
+            assert operation('sync.status')['Enabled']
+            assert not operation('sync.status')['Running']
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                assert all(pool.map(operation, ['resume'] * 6))
+            wait_timer(True)
+            processes = subprocess.check_output(['docker', 'top', container, '-eww', '-o', 'pid,args'], text=True)
+            assert sum(line.rstrip().endswith('/' + name + ' timer') for line in processes.splitlines()) == 1
+            # Allow any immediate resume pass to observe the running task.
+            time.sleep(1)
             ready.set()
+            for _ in range(85):
+                if sub.exists():
+                    break
+                time.sleep(.5)
+            else:
+                raise AssertionError('No automatic delivery by the built-in timer')
+            operation('sync.stop')
+            wait_timer(False)
+            assert not operation('sync.status')['Enabled']
             artifact = finish()
-            assert operation('sync.status')['Recent'] and len(uploads) == 1
+            operation('resume')
+            operation('scene.created')
+            assert not operation('sync.status')['Running'] and len(uploads) == 1
             assert artifact['State'] == 'synced', artifact
             assert sub.read_bytes() == sample
             assert uploads[0][1] == job['ID'] and b'fLaC' in uploads[0][2] and b'ftyp' not in uploads[0][2]
@@ -232,10 +267,27 @@ def run(image):
             assert len(results) == 2 and all(x['State'] == 'synced' for x in results), results
             assert sub.exists() and (media / 'sample.fr.srt').exists()
             assert b'"enabled":true' in uploads[2][2]
+            assert operation('jobs', {'Scene': item['id']})['Completed']
             operation('clear', {'Confirm': True})
+            assert not operation('jobs', {'Scene': item['id']})['Completed']
             assert operation('jobs')['Total'] == 0
             origins = {s['Language']: s['Origin'] for s in operation('scene', payload)['Subs']}
             assert origins == {'ja': 'original', 'zh': 'translation', 'fr': 'translation'}, origins
+            cards = operation('cards', {'IDs': [item['id']]})
+            assert len(cards[item['id']]['Tracks']) == 3, cards
+            source = operation('scene', payload)['Subs'][0]
+            selected = dict(payload, Source=source['Name'], Hash=source['Hash'])
+            opened = operation('subtitles.read', selected)
+            assert opened['Lines'][0]['Text'] == 'Synthetic caption'
+            saved = operation('subtitles.save', dict(selected, Stamp=opened['Stamp'], Edits=[{'Index': 0, 'Text': 'Corrected'}]))
+            assert saved['Hash'] != source['Hash']
+            edited = operation('scene', payload)['Subs'][0]
+            assert edited['Origin'].endswith('_edited') and b'Corrected' in (media / edited['Name']).read_bytes()
+            stale = dict(selected, Stamp=opened['Stamp'], Edits=[{'Index': 0, 'Text': 'Stale'}])
+            args = {'operation':'subtitles.save', 'payload': stale}
+            result = gql('mutation($args:Map!){runPluginOperation(plugin_id:"whisperjav-headless-companion",args:$args)}',
+                         {'args': args})['runPluginOperation']
+            assert result['error'] == 'changed' and b'Corrected' in (media / edited['Name']).read_bytes()
             target.write_bytes(sample.replace(b'Synthetic', b'Edited'))
             assert not next(s for s in operation('scene', payload)['Subs'] if s['Language'] == 'zh')['Origin']
             print(image, 'audio-only submission, translation, safe recovery and deletion passed')
