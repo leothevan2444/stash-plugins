@@ -123,3 +123,7 @@ The shared `ErrorNotice` owns contextual error expiry and dismissal; it has no s
 ### Native browser-tab presentation
 
 `presentation.js` updates native scene `<title>` content from the same read-only view as the heading. Native title owners retain public children and explicit templates. When a template is absent, capture the localized scene/site suffix from native Intl and already-cached configuration; no query is dispatched. A stable title-only component delays the owner until layout commit, resets when Suspense hides it and follows the native route key. This prevents premature registration during abandoned renders and preserves native player/edit identity. No direct document-title writes, observers, polling or cross-plugin protocol are used.
+
+## New scene intake
+
+The optional Scene.Create.Post handler stores one pending ID per scene in the existing meta table. A short-lived, lock-coalesced child receives the Stash session through stdin and wakes the existing queue after a one-second delay. No provider or GraphQL call runs inside the hook. The worker takes up to 100 pending IDs, resolves the saved Stash interface language when needed, and atomically replaces the IDs with ordinary incremental field work. Normal dispatch, recovery, cache and cancellation rules apply. Turning off intake removes unclaimed IDs.

@@ -238,6 +238,19 @@ def run(image):
                 assert cached == (1, ''), cached
             operation('jobs.submit', {'ids': [preserved['id']], 'target_locale': 'zh-Hans', 'fields': ['title']})
             assert len(calls) == before_preservation + 1, 'Preserved cached name was resent'
+            config = operation('settings.get')['config']
+            assert not config['translate_on_create']
+            config.update(translate_on_create=True, auto_translate=False, fields=['title'], language='interface')
+            operation('settings.update', {'config': config})
+            before = len(calls)
+            gql('mutation($input:SceneCreateInput!){sceneCreate(input:$input){id}}',
+                {'input': {'title': 'Automatic TEST-005', 'details': 'Excluded details'}})
+            for _ in range(100):
+                if len(calls) > before:
+                    break
+                time.sleep(.25)
+            assert calls[before:] == [{'title': 'Automatic TEST-005'}], 'Unexpected import translation scope'
+            print('Automatic translation on create passed')
             print('Real Stash Raw Plugin integration passed: native queue and WebSocket progress events, authenticated source reads, provider, cache, originals, restart persistence, interrupted-request recovery, confirmed whole-library incremental translation, terminal native status for fatal worker errors, and cached cross-language model preservation.')
         except Exception as error:
             if isinstance(error, subprocess.CalledProcessError):

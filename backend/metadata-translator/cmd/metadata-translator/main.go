@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	translator "stash-plugins/metadata-translator"
 )
@@ -21,7 +22,11 @@ func main() {
 		return
 	}
 	var request translator.Request
-	if json.Unmarshal(input.Args, &request) != nil || input.Server.Dir == "" {
+	if err := json.Unmarshal(input.Args, &request); err != nil {
+		write(translator.Reply(nil, &translator.Fault{Code: "invalid_request", Message: "Invalid plugin arguments."}))
+		return
+	}
+	if input.Server.Dir == "" {
 		write(translator.Reply(nil, &translator.Fault{Code: "invalid_request", Message: "Stash did not supply a valid server connection."}))
 		return
 	}
@@ -31,6 +36,21 @@ func main() {
 		return
 	}
 	defer app.Close()
+	if request.Operation == "scene.created" {
+		err = app.OnCreate(request.HookContext.ID.String(), input.Server)
+		write(translator.Reply(true, err))
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "wake" {
+		time.Sleep(time.Second)
+		syscall.Close(3)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if enabled, e := app.Host.Enabled(ctx); e == nil && enabled {
+			app.Kick(ctx)
+		}
+		return
+	}
 	app.Progress = func(value float64) { fmt.Fprintf(os.Stderr, "\x01p\x02%g\n", value) }
 	data, err := app.Handle(context.Background(), request)
 	write(translator.Reply(data, err))

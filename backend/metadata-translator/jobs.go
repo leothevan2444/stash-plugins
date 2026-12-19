@@ -361,6 +361,11 @@ func (a *App) Kick(ctx context.Context) string {
 		if e := tx.QueryRow(`SELECT (SELECT count(*) FROM items i WHERE state='queued' AND EXISTS(SELECT 1 FROM job_items ji JOIN jobs j ON j.id=ji.job WHERE ji.item=i.id AND j.state='queued')) + (SELECT count(*) FROM library_plans p JOIN jobs j ON j.id=p.job WHERE p.phase IN ('enumerating','checking','enqueuing') AND (j.state='preparing' OR (j.state='draft' AND j.expires>?)))`, now()).Scan(&pending); e != nil {
 			return e
 		}
+		if pending == 0 && cfg.OnCreate && cfg.Model != "" && cfg.BaseURL != "" {
+			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM meta WHERE key GLOB 'ingest:*')").Scan(&pending); err != nil {
+				return err
+			}
+		}
 		if pending == 0 {
 			_, err := tx.Exec(`DELETE FROM worker WHERE token=?`, observed)
 			return err
@@ -573,6 +578,9 @@ func (a *App) Worker(ctx context.Context, token string) (any, error) {
 			}
 		}
 	}()
+	if err := a.importNewScenes(ctx, c); err != nil {
+		return nil, err
+	}
 	initialPending := a.pendingFields()
 	var progressMu sync.Mutex
 	// Individual completions must notify the native queue even while another

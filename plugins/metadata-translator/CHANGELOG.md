@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- Optionally translate selected fields when Stash creates scenes. Disabled by default.
+
 ## 0.5.2
 
 - Show connection test results in native Stash notifications.

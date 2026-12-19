@@ -10,6 +10,7 @@ This guide supplements [the root instructions](../../AGENTS.md). Read [the desig
 | `operations.go`, `pagination.go` | Public operation dispatch, lookups and management data. |
 | `store.go` | SQLite initialization/upgrades, settings, atomic credential writes and transactions. |
 | `jobs.go` | Logical submissions, field ownership/generations, worker lease, claims, retries, cancellation. |
+| `ingestion.go` | Opt-in new scene intake, coalesced queue wake and incremental enqueueing. |
 | `library.go` | Checkpointed whole-library preview and confirmed incremental enqueueing. |
 | `recovery.go` | Persisted interruption counting and bounded automatic recovery. |
 | `runtime.go`, `scene_labels.go` | Read-only queue snapshots and related-scene labels. |

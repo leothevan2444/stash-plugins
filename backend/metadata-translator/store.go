@@ -155,7 +155,16 @@ func (a *App) SaveSettings(raw json.RawMessage) (any, error) {
 		}
 	}
 	b, _ := json.Marshal(in.Config)
-	_, err := a.DB.Exec(`INSERT INTO meta VALUES('settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, string(b))
+	err := a.transaction(context.Background(), func(tx *sql.Tx) error {
+		if _, e := tx.Exec(`INSERT INTO meta VALUES('settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, string(b)); e != nil {
+			return e
+		}
+		if !in.Config.OnCreate {
+			_, e := tx.Exec("DELETE FROM meta WHERE key GLOB 'ingest:*'")
+			return e
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}

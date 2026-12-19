@@ -27,9 +27,10 @@ type Input struct {
 	Args   json.RawMessage `json:"args"`
 }
 type Request struct {
-	Version   int             `json:"version"`
-	Operation string          `json:"operation"`
-	Payload   json.RawMessage `json:"payload"`
+	HookContext struct{ ID json.Number } `json:"hookContext"`
+	Version     int                      `json:"version"`
+	Operation   string                   `json:"operation"`
+	Payload     json.RawMessage          `json:"payload"`
 }
 type Fault struct {
 	Code      string `json:"code"`
@@ -67,6 +68,7 @@ func Reply(data any, err error) Response {
 }
 
 type Config struct {
+	OnCreate    bool     `json:"translate_on_create"`
 	Language    string   `json:"language"`
 	SceneLabel  string   `json:"scene_label"`
 	Fields      []string `json:"fields"`

@@ -60,6 +60,8 @@ The accepted batch limit is **captured concurrency × 5**, with the existing tim
 
 Backend-persisted state owns task lifecycle, shared fields, attempts, generations and cancellation. Cancelling a task stops its remaining work, preserves completed translations and does not cancel work another active task still needs. A request already sent cannot be promised a billing rollback. Native FINISHED can coexist with an abnormal plugin exit; reliable recovery uses persisted ownership/cleanup evidence as well as the native label.
 
+New-scene translation is opt-in and independent of browsing. Use the selected fields, resolve the server interface language when following Stash, and preserve existing translations. Keep the native hook summary beside the switch.
+
 Normal progress uses native job subscriptions and event-driven reconciliation. Resume translation queue is a documented fallback for submitted work that has stopped, not a regular required step, full-library scanner or automatic resurrection of terminal failures. Repeated interruption recovery is bounded and persisted. Do not add an always-running daemon or recurring polling just to avoid the browserless restart limitation.
 
 Whole-library completion is explicitly incremental and confirmed. Preview and background preparation can read the full scope but cannot silently create new provider work. Existing valid results, empty text and active shared work are handled without redundant requests. Large libraries require bounded pages/checkpoints and safe cancellation/late-response handling, not one huge client request or transaction.

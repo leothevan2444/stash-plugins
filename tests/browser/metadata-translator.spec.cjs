@@ -295,6 +295,11 @@ test('native management layout exposes task state, details and grouped service s
   expect(calls.find(c => c.operation === 'jobs.cancel').payload).toEqual({ id: 'job-running' });
   await manager.getByRole('tab', { name: 'Settings', exact: true }).click();
   await expect(manager.locator('fieldset')).toHaveCount(3);
+  const intake = manager.getByRole('switch',{name:'Translate newly added scenes'});
+  await expect(intake).not.toBeChecked();
+  await expect(manager.locator('#mt-setting-translate_on_create + .setting')).toContainText('Translate new scenes');
+  await intake.check();
+  await expect.poll(()=>calls.filter(c=>c.operation==='settings.update').at(-1)?.payload.config.translate_on_create).toBe(true);
   await expect(manager.getByRole('switch', { name: 'Translate visible scenes on demand', exact: true })).toBeChecked();
   await manager.getByRole('switch', { name: 'Translate visible scenes on demand', exact: true }).uncheck();
   await expect.poll(() => calls.filter(c => c.operation === 'settings.update').at(-1)?.payload.config.auto_translate).toBe(false);
