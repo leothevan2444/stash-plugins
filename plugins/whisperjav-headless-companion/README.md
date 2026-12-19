@@ -13,6 +13,8 @@ Use a trusted Headless endpoint and a private network or HTTPS. Stash sends audi
 
 ## Batch subtitles
 
+Choose **Complete library subtitles…** beside the task pager or in **Settings → Tasks** to preview missing originals and translations across the entire library. Nothing is submitted until confirmation.
+
 Open **Scenes → Batch subtitles**, or select scenes to limit the action to those IDs. With no selection the dialog includes every matching page. An unfiltered list covers the whole library. Check the scope and estimated count before starting. A preview keeps its scene IDs and primary file IDs for up to one hour. Reopen the dialog to refresh the selection or subtitle index. Browsing or opening a preview never starts a media job.
 
 | Action | When to use it | Uploaded input |

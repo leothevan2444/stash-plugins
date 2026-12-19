@@ -52,7 +52,7 @@
       const children = React.Children.map(props.children,child=>
         React.isValidElement(child) && child.props.heading === 'Synchronize subtitles' ?
           h(SyncTask,{element:child}) : child);
-      if (React.Children.toArray(children).some(child=>child.type===SyncTask)) return [{...props,children},...rest];
+      if (React.Children.toArray(children).some(child=>child.type===SyncTask)) return [{...props,children:h(React.Fragment,null,children,h(w.LibraryAction,{native:true}))},...rest];
     }
     const items = React.Children.toArray(props.children);
     const own = items.find(child=>child.props?.pluginID === id);

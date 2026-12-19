@@ -20,10 +20,20 @@
       task && h(BatchDetails,{id:task,close:()=>view('')}));
   }
 
-  function Setup({scope,close,view}) {
+  function LibraryAction({native=false}) {
+    const t=useText(), [open,setOpen]=React.useState(false), [task,view]=React.useState('');
+    const title=t('Complete library subtitles','补全媒体库字幕');
+    const body=h(React.Fragment,null,
+      h(Button,{type:'button',size:native?undefined:'sm',variant:native?'primary':'secondary',onClick:()=>setOpen(true)},title+'…'),
+      open && h(Setup,{scope:{Filter:{}},library:true,close:()=>setOpen(false),view}),
+      task && h(BatchDetails,{id:task,close:()=>view('')}));
+    return native ? h(api.components.Setting,{heading:title,subHeading:t('Review missing originals and translations before starting.','预览全库缺少的原文字幕和译文，确认后开始。')},body) : body;
+  }
+
+  function Setup({scope,close,view,library=false}) {
     const t = useText(), action = useAction(), toast = api.hooks.useToast();
     const [data,set] = React.useState(null), [options,change] = React.useState({});
-    const [mode,choose] = React.useState('both'), [match,setMatch] = React.useState(false);
+    const [mode,choose] = React.useState(library?'complete':'both'), [match,setMatch] = React.useState(false);
     const [estimate,update] = React.useState(null);
     const key = JSON.stringify({ID:data?.ID,Options:options,Mode:mode,MatchAudio:match});
     const translating = mode !== 'generate';
@@ -69,11 +79,11 @@
     const summary = preview?.result;
     const locked = data && action.busy;
     const dismiss = ()=>{ if (!locked) close(); };
-    return dialog(t('Batch subtitles','批量处理字幕'),h(React.Fragment,null,action.alert,
+    return dialog(library?t('Complete library subtitles','补全媒体库字幕'):t('Batch subtitles','批量处理字幕'),h(React.Fragment,null,action.alert,
       !data ? !action.alert && h(w.Loading) : h(React.Fragment,null,
         h('p',{className:!scope.Selected && !filtered ? 'text-warning' : ''},scopeText,' · ',data.Total),
         h('div',{className:'wj-fields'},
-          select(t('Action','操作'),generation?'generate':mode,[
+          !library && select(t('Action','操作'),generation?'generate':mode,[
             ['generate',label('generate',t)],['translate',label('translate',t)],['complete',label('complete',t)]],
             v=>choose(v==='generate'?'both':v),null,null,locked),
           mode!=='translate' && select(t('Audio track','音轨'),match?'language':'default',[
@@ -156,5 +166,5 @@
       return visit(rest.at(-1));
     });
   }
-  Object.assign(w,{installBatch,BatchDetails});
+  Object.assign(w,{installBatch,BatchDetails,LibraryAction});
 })(globalThis.WhisperJAVCompanion);

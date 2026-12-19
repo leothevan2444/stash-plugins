@@ -81,6 +81,7 @@
         h('span',{className:'text-muted small','aria-live':'polite'},
           t('Page '+page+' · '+(list?.Total ?? 0)+' entries','第 '+page+' 页 · 共 '+(list?.Total ?? 0)+' 项')),
         h('div',{className:'wj-actions my-0'},
+          !scene && h(w.LibraryAction),
           button(t('Previous page','上一页'),()=>setPage(page-1),page<=1 || action.busy),
           button(t('Next page','下一页'),()=>setPage(page+1),page>=pages || action.busy))), details);
   }

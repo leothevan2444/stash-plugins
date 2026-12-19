@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3
+
+- Preview and complete missing subtitles across the library from either task page.
+
 ## 0.4.2
 
 - Collapse the Companion group by default in Stash plugin settings.
