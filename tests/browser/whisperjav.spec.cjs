@@ -342,3 +342,55 @@ test('WhisperJAV native reader follows a long track, aligns translations and pre
   await expect(timer).toContainText('Stopped');
   expect(errors).toEqual([]);
 });
+
+for (const zh of [false,true]) test('WhisperJAV batch selection, preview and control '+(zh?'Chinese':'English'),async({page})=>{
+  const errors=[], scopes=[], starts=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await mockLibrary(page,{withWhisper:true,reversePlugins:zh,interfaceLanguage:zh?'zh-CN':'en-GB'});
+  const summary={ID:'batch123456',Mode:'complete',Group:true,Active:true,Status:'running',Total:2,Done:1,Counts:{waiting:1,ready:1},Created:1};
+  await page.route('**/graphql',async route=>{
+    const body=route.request().postDataJSON();
+    if (!body.query.includes('runPluginOperation') || !body.query.includes('whisperjav-headless-companion')) return route.fallback();
+    const {operation,payload}=body.variables.args;
+    let data=true;
+    switch(operation){
+      case 'settings.get':data={Settings:{Defaults:{Language:'japanese',Target:'chinese',Format:'srt'}}};break;
+      case 'test':data={Languages:['japanese'],Translation_sources:['japanese'],Translation_targets:['chinese'],Providers:{demo:{Models:[]}}};break;
+      case 'cards':data={};break;
+      case 'batch.scope':scopes.push(payload.Scope);data={ID:'batch123456',Total:payload.Scope.Selected?1:2};break;
+      case 'batch.preview':data={Count:1,Counts:{[payload.Mode==='complete'?'translate':payload.Mode]:1}};break;
+      case 'batch.start':starts.push(payload);data={ID:summary.ID};break;
+      case 'batch.details':data={Summary:summary,Items:[{ID:'j',Code:'DEMO-123',Scene:'1',Status:'waiting',Mode:'translate'}]};break;
+      case 'batch.pause':summary.Status='paused';summary.Problem='manual';break;
+      case 'batch.resume':summary.Status='running';break;
+      case 'jobs':data={Total:1,Active:1,Items:[summary]};break;
+    }
+    await route.fulfill({json:{data:{runPluginOperation:{ok:true,data}}}});
+  });
+  await page.goto('/scenes?disp=0');
+  const batch=page.locator('.wj-batch'), dialog=page.locator('.wj-modal');
+  await batch.click();
+  await expect(dialog).toContainText(zh?'预计处理影片':'Estimated scenes');
+  expect(scopes[0].Filter).toBeDefined();
+  await expect(dialog.locator('input[type=checkbox]')).toBeChecked();
+  await dialog.getByRole('button',{name:zh?'取消':'Cancel',exact:true}).click();
+  await page.locator('.scene-card .card-check').first().check();
+  await expect(batch).toContainText('(1)');
+  await batch.click();
+  const action=dialog.getByLabel(zh?'操作':'Action',{exact:true});
+  await action.selectOption('translate');
+  await expect(dialog.locator('input[type=checkbox]')).toHaveCount(0);
+  await action.selectOption('complete');
+  await dialog.getByRole('button',{name:zh?'开始处理':'Start processing'}).click();
+  await expect(dialog).toContainText('DEMO-123');
+  expect(scopes[1].IDs).toHaveLength(1);
+  expect(starts).toHaveLength(1);
+  expect(starts[0].Mode).toBe('complete');
+  await dialog.getByRole('button',{name:zh?'暂停':'Pause'}).click();
+  await dialog.getByRole('button',{name:zh?'继续':'Resume'}).click();
+  await expect(dialog.getByRole('button',{name:zh?'暂停':'Pause'})).toBeVisible();
+  await page.goto('/settings?tab=plugins');
+  await page.locator('.wj-manager').getByText('batch123').click();
+  await expect(dialog).toContainText('1 / 2');
+  expect(errors).toEqual([]);
+});

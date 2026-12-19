@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.1
+
+- Check Headless progress and subtitle delivery directly without adding a completed Stash task for every poll. Keep native uploads, targeted scans and manual synchronization available.
+
+## 0.4.0
+
+- Generate, translate or complete missing subtitles for selected scenes or all filtered pages from one native toolbar action.
+- Preview indexed coverage and check each primary file before processing. Protect existing subtitles and require explicit translation or completion mode to upload an existing subtitle.
+- Persist batch membership, bound submissions and interleave interactive work. Show grouped progress, per-scene outcomes, pause, resume, cancellation and failed-item retries.
+
 ## 0.3.0
 
 - Send the Stash source tag with new Headless uploads. Use WhisperJAV Headless v0.7.0 or a compatible service with task tags.

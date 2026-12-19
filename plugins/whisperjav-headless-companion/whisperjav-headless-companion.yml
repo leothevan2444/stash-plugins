@@ -1,6 +1,6 @@
 name: WhisperJAV Headless Companion
 description: Generate, translate and manage scene subtitles with WhisperJAV Headless.
-version: "0.3.0"
+version: "0.4.1"
 url: https://github.com/leothevan2444/stash-plugins/tree/main/plugins/whisperjav-headless-companion
 interface: raw
 exec:
@@ -22,6 +22,7 @@ ui:
     - core.js
     - settings.js
     - tasks.js
+    - batch.js
     - cards.js
     - reader.js
     - scene.js

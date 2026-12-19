@@ -142,6 +142,9 @@ func runTimer() {
 			}
 			delay := 30 * time.Second
 			if healthy {
+				if a.hasWork() {
+					delay = 5 * time.Second
+				}
 				failures = 0
 			} else {
 				// Keep the singleton lock during transient failures, including bulk imports.
@@ -154,6 +157,9 @@ func runTimer() {
 			next = time.Now().Add(delay)
 		}
 		time.Sleep(time.Second)
+		if failures == 0 && time.Until(next) > 5*time.Second && a.hasWork() {
+			next = time.Now()
+		}
 	}
 }
 
@@ -172,10 +178,18 @@ func (a *App) timerTick() (keep, healthy bool) {
 	a.gql("{plugins{id enabled}}", nil, &result)
 	for _, p := range result.Plugins {
 		if p.ID == plugin && p.Enabled && a.timerEnabled() {
-			a.dispatch()
+			// The service outlives individual settings edits and credential changes.
+			a.loadSettings()
+			a.syncProgress()
 			a.set("timer_last", strconv.FormatInt(now(), 10))
 			return true, true
 		}
 	}
 	return false, false
+}
+
+func (a *App) hasWork() bool {
+	var work bool
+	check(a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM jobs WHERE due IS NOT NULL)").Scan(&work), "storage")
+	return work
 }

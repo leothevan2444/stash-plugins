@@ -48,7 +48,11 @@ func (a *App) cards(ids []string) any {
 		check(rows.Err(), "storage")
 		rows.Close()
 	}
-	rows, err := a.db.Query("SELECT DISTINCT scene FROM jobs WHERE due IS NOT NULL")
+	args = nil
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	rows, err := a.db.Query("SELECT DISTINCT scene FROM jobs WHERE due IS NOT NULL AND scene IN ("+strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")+")", args...)
 	check(err, "storage")
 	defer rows.Close()
 	for rows.Next() {

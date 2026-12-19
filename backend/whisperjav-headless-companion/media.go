@@ -103,14 +103,7 @@ func (a *App) media(scene, file string, probe bool) Media {
 		m.Probe = "ffprobe"
 	}
 	if probe {
-		ctx, stop := context.WithTimeout(context.Background(), 15*time.Second)
-		defer stop()
-		b, e := exec.CommandContext(ctx, m.Probe, "-v", "error", "-select_streams", "a", "-show_entries", "stream=index:stream_tags=language,title:stream_disposition=default", "-of", "json", path).Output()
-		if e == nil {
-			_ = json.Unmarshal(b, &struct {
-				Streams any `json:"streams"`
-			}{Streams: &m.Tracks})
-		}
+		m.probeAudio()
 	}
 	entries, e := os.ReadDir(filepath.Dir(path))
 	check(e, "media")
@@ -231,6 +224,23 @@ func (a *App) extract(m Media, j *Job, path string) {
 	defer os.Remove(tmp)
 	cmd := exec.CommandContext(ctx, m.FFmpeg, "-nostdin", "-loglevel", "error", "-y", "-i", m.File.Path, "-map", fmt.Sprintf("0:%d", j.Track), "-vn", "-sn", "-dn", "-map_metadata", "-1", "-ac", "1", "-ar", "16000", "-af", "aresample=async=1:first_pts=0", "-c:a", "flac", "-f", "flac", tmp)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
-	check(cmd.Run(), "audio")
+	if err := cmd.Run(); err != nil {
+		var space syscall.Statfs_t
+		if syscall.Statfs(filepath.Dir(path), &space) == nil && space.Bavail*uint64(space.Bsize) < 1<<20 {
+			fail("space")
+		}
+		fail("audio")
+	}
 	check(os.Rename(tmp, path), "storage")
+}
+
+func (m *Media) probeAudio() {
+	ctx, stop := context.WithTimeout(context.Background(), 15*time.Second)
+	defer stop()
+	b, e := exec.CommandContext(ctx, m.Probe, "-v", "error", "-select_streams", "a", "-show_entries", "stream=index:stream_tags=language,title:stream_disposition=default", "-of", "json", m.File.Path).Output()
+	if e == nil {
+		_ = json.Unmarshal(b, &struct {
+			Streams any `json:"streams"`
+		}{Streams: &m.Tracks})
+	}
 }

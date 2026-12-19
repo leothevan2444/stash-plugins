@@ -61,7 +61,7 @@ def run(image):
                         {'id': 'orig', 'format': 'srt', 'language': 'ja', 'size': len(sample), 'role': 'original'},
                         {'id': 'trans', 'format': 'srt', 'language': 'fr', 'size': len(sample), 'role': 'translation'}]})
                     return
-                lang = 'ja' if ident == '1' else 'zh'
+                lang = 'ja' if ident == '1' or int(ident) > 4 else 'zh'
                 self.send({'id': ident, 'status': 'succeeded', 'artifacts': [
                     {'id': ident, 'format': 'srt', 'language': lang, 'size': len(sample),
                      'role': 'original' if lang == 'ja' else 'translation'}]})
@@ -281,13 +281,13 @@ def run(image):
             assert origins == {'ja': 'original', 'zh': 'translation', 'fr': 'translation'}, origins
             cards = operation('cards', {'IDs': [item['id']]})
             assert len(cards[item['id']]['Tracks']) == 3, cards
-            source = operation('scene', payload)['Subs'][0]
+            source = next(s for s in operation('scene', payload)['Subs'] if s['Language'] == 'ja')
             selected = dict(payload, Source=source['Name'], Hash=source['Hash'])
             opened = operation('subtitles.read', selected)
             assert opened['Lines'][0]['Text'] == 'Synthetic caption'
             saved = operation('subtitles.save', dict(selected, Stamp=opened['Stamp'], Edits=[{'Index': 0, 'Text': 'Corrected'}]))
             assert saved['Hash'] != source['Hash']
-            edited = operation('scene', payload)['Subs'][0]
+            edited = next(s for s in operation('scene', payload)['Subs'] if s['Language'] == 'ja')
             assert edited['Origin'].endswith('_edited') and b'Corrected' in (media / edited['Name']).read_bytes()
             stale = dict(selected, Stamp=opened['Stamp'], Edits=[{'Index': 0, 'Text': 'Stale'}])
             args = {'operation':'subtitles.save', 'payload': stale}
@@ -296,6 +296,67 @@ def run(image):
             assert result['error'] == 'changed' and b'Corrected' in (media / edited['Name']).read_bytes()
             target.write_bytes(sample.replace(b'Synthetic', b'Edited'))
             assert not next(s for s in operation('scene', payload)['Subs'] if s['Language'] == 'zh')['Origin']
+            # Freeze a filtered scope, then process a selected scene through the native queue.
+            draft = operation('batch.scope', {'Scope': {'Filter': {}, 'SceneFilter': {'id': {'value': int(item['id']), 'modifier': 'EQUALS'}}}})
+            assert draft['Total'] == 1, draft
+            args = {'ID': draft['ID'], 'Mode': 'complete',
+                    'Options': {'Language': 'japanese', 'Target': 'chinese', 'Format': 'srt'}}
+            assert operation('batch.preview', args)['Count'] == 0
+            operation('delete', dict(payload, Source=target.name, Hash=next(
+                s['Hash'] for s in operation('scene.files', payload)['Subs'] if s['Language'] == 'zh'), Confirm=True))
+            for _ in range(60):
+                if not any(c['language_code'] == 'zh' for c in scene()['captions']):
+                    break
+                time.sleep(.25)
+            draft = operation('batch.scope', {'Scope': {'Selected': True, 'IDs': [item['id']]}})
+            args['ID'] = draft['ID']
+            assert operation('batch.preview', args)['Counts'] == {'translate': 1}
+            operation('sync.start')
+            wait_timer(True)
+            operation('batch.start', args)
+            for _ in range(100):
+                details = operation('batch.details', {'ID': args['ID']})
+                if not details['Active']:
+                    break
+                time.sleep(.4)
+            assert details['Summary']['Counts'] == {'ready': 1}, details
+            assert operation('jobs')['Items'][0]['Group']
+            assert len(uploads) == 4 and uploads[-1][0].endswith('/translate')
+            assert b'Corrected' in uploads[-1][2] and target.exists()
+            print(image, 'filtered preview and selected batch translation passed', flush=True)
+            for i in range(4):
+                subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', f'color=s=320x240:d={4+i}',
+                                '-f', 'lavfi', '-i', f'sine=frequency={600+i}:duration=3', '-c:v', 'mpeg4',
+                                '-c:a', 'aac', str(media / f'batch{i}.mp4')], check=True)
+            scan('/config/media')
+            draft = operation('batch.scope', {'Scope': {'Filter': {}}})
+            assert draft['Total'] == 5, draft
+            args.update(ID=draft['ID'], Mode='generate')
+            assert operation('batch.preview', args)['Counts'] == {'generate': 4, 'covered': 1}
+            ready.clear()
+            operation('batch.start', args)
+            for _ in range(60):
+                if len(uploads) >= 7:
+                    break
+                time.sleep(.5)
+            assert len(uploads) == 7
+            operation('batch.pause', args)
+            ready.set()
+            for _ in range(80):
+                info = operation('batch.details', args)['Summary']
+                if info['Counts'].get('ready') == 3:
+                    break
+                time.sleep(.5)
+            assert info['Status'] == 'paused' and info['Counts'] == {'ready': 3, 'waiting': 1, 'skipped': 1}, info
+            operation('batch.resume', args)
+            for _ in range(60):
+                info = operation('batch.details', args)['Summary']
+                if not info['Active']:
+                    break
+                time.sleep(.5)
+            assert info['Counts'] == {'ready': 4, 'skipped': 1}, info
+            assert len(uploads) == 8 and all(b'fLaC' in u[2] and b'ftyp' not in u[2] for u in uploads[4:])
+            print(image, 'bounded batch generation, pause, delivery and resume passed')
             print(image, 'audio-only submission, translation, safe recovery and deletion passed')
         finally:
             service.shutdown()

@@ -6,6 +6,17 @@
   const { Button, Modal, Alert, Form } = api.libraries.Bootstrap;
   const id = 'whisperjav-headless-companion';
   const errors = {
+    draft: ['The preview expired. Reopen the dialog.', '预览已过期，请重新打开窗口。'],
+    nothing: ['No eligible scenes to process.', '没有可处理的影片。'],
+    batch_languages: ['Choose a source language and a different target for translation.', '请选择源语言，翻译时请选择不同的目标语言。'],
+    covered: ['Already subtitled', '已有字幕'],
+    unknown_language: ['Unknown subtitle language', '字幕语言未知'],
+    multiple_sources: ['Multiple matching originals', '存在多个匹配的原文字幕'],
+    no_source: ['No matching original subtitle', '缺少匹配的原文字幕'],
+    no_track: ['No matching audio track', '没有匹配的音轨'],
+    space: ['Not enough temporary storage.', '临时存储空间不足。'],
+    http_507: ['Headless storage is full.', 'Headless 存储空间不足。'],
+    batch_retry: ['Retry from the batch details.', '请在批量任务详情中重试。'],
     edit_scan: ['Saved to disk. Stash could not start a scan. Rescan the media file.', '字幕已保存，但未能启动扫描。请重新扫描媒体文件。'],
     timer: ['Could not start background sync.', '无法启动后台同步服务。'],
     cue_text: ['Remove empty lines and timing arrows from the subtitle text.', '字幕正文中不能有空行或时间轴箭头。'],

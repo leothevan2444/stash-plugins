@@ -4,6 +4,7 @@
   const { api, React, h, id } = w;
   const { Nav, Tab } = api.libraries.Bootstrap;
   w.installed = true;
+  w.installBatch();
   // Coalesce lifecycle events and back off while Stash is restarting.
   let pending = false, next = 0, retry;
   async function resume(attempt = 0) {

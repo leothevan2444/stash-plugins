@@ -70,4 +70,5 @@
     return React.cloneElement(node,null,h(Badge,{id:scene.id,key:scene.id}),node.props.children);
   });
   w.invalidateCards = invalidateCards;
+  w.refreshCards = () => { cache.clear(); visible.forEach((_,id)=>pending.add(id)); schedule(); };
 })(globalThis.WhisperJAVCompanion);

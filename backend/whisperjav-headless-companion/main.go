@@ -34,6 +34,9 @@ type Settings struct {
 	Defaults Options
 }
 type Payload struct {
+	Scope                                    Scope
+	MatchAudio                               bool
+	State                                    string
 	Stamp                                    string
 	Edits                                    []Edit
 	IDs                                      []string
@@ -112,7 +115,7 @@ func main() {
 	a.open()
 	defer a.db.Close()
 	switch in.Args.Operation {
-	case "submit", "retry", "resync", "replace", "sync", "settings.panel":
+	case "batch.start", "batch.resume", "batch.retry", "submit", "retry", "resync", "replace", "sync", "settings.panel":
 		a.tryTimer()
 	}
 	reply["data"] = a.handle(in.Args)
@@ -141,10 +144,16 @@ func (a *App) open() {
    file TEXT NOT NULL, language TEXT NOT NULL, format TEXT NOT NULL, hash TEXT NOT NULL,
    role TEXT NOT NULL, PRIMARY KEY(file,language,format)
  );`)
+	a.batchSchema()
 	if a.value("sources_initialized") == "" {
 		a.importSources()
 	}
-	a.cfg.Defaults.Format = "srt"
+	a.loadSettings()
+}
+
+func (a *App) loadSettings() {
+	a.cfg = Settings{Defaults: Options{Format: "srt"}}
+	a.key = ""
 	var saved struct {
 		Settings Settings
 		Key      string
@@ -237,6 +246,14 @@ func (a *App) handle(req Request) any {
 		return a.inspect(p, req.Operation == "scene")
 	case "download", "delete":
 		return a.manage(p, req.Operation)
+	case "batch.scope":
+		return a.draft(p.Scope)
+	case "batch.preview", "batch.start":
+		return a.plan(p, req.Operation == "batch.start")
+	case "batch.details":
+		return a.batchDetails(p)
+	case "batch.pause", "batch.resume", "batch.cancel", "batch.retry":
+		return a.batchAction(req.Operation, p)
 	case "submit":
 		return a.submit(p)
 	case "jobs":
@@ -244,7 +261,7 @@ func (a *App) handle(req Request) any {
 	case "cancel", "retry", "resync", "replace", "clear":
 		return a.action(req.Operation, p)
 	case "sync":
-		return a.dispatch()
+		return a.syncProgress()
 	case "worker":
 		return a.worker()
 	}

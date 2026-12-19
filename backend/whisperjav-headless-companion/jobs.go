@@ -13,6 +13,7 @@ import (
 )
 
 type Job struct {
+	Batch                                             string
 	ID, Scene, File, Code, Label, Stamp, Server, Mode string
 	UploadBase                                        string
 	Tags                                              []string
@@ -28,11 +29,18 @@ type Job struct {
 }
 
 func (a *App) lock(name string) func() {
+	release := a.tryLock(name)
+	if release == nil {
+		fail("busy")
+	}
+	return release
+}
+func (a *App) tryLock(name string) func() {
 	f, e := os.OpenFile(filepath.Join(a.dir, name+".lock"), os.O_CREATE|os.O_RDWR, 0600)
 	check(e, "storage")
 	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		f.Close()
-		fail("busy")
+		return nil
 	}
 	return func() { f.Close() }
 }
@@ -50,32 +58,7 @@ func (a *App) submit(p Payload) any {
 		fail("translation")
 	}
 	j := Job{ID: fmt.Sprintf("%x", rand.Text()), Scene: m.Scene.ID, File: m.File.ID, Stamp: m.Stamp, Server: a.cfg.URL, Code: strings.TrimSpace(m.Scene.Code), Label: strings.TrimSpace(m.Scene.Code + " " + m.Scene.Title), Mode: p.Mode, Options: o, Created: now(), Limit: c.Max_upload_mb << 20, Status: "pending", Active: true, Artifacts: []Artifact{}}
-	if p.Mode == "translate" {
-		j.Source = m.sub(p.Source, p.Hash)
-		if j.Source.State == "invalid" {
-			fail("subtitle")
-		}
-		if o.Language == "" {
-			fail("language")
-		}
-	} else {
-		if len(m.Tracks) == 0 {
-			fail("audio")
-		}
-		j.Track = -1
-		for i, t := range m.Tracks {
-			if p.Track == t.Index || p.Track < 0 && (i == 0 || t.Disposition.Default == 1) {
-				j.Track = t.Index
-			}
-		}
-		if j.Track < 0 {
-			fail("audio")
-		}
-	}
-	probe, err := os.CreateTemp(filepath.Dir(m.File.Path), ".wj-check-*")
-	check(err, "directory_check_failed")
-	probe.Close()
-	check(os.Remove(probe.Name()), "directory_check_failed")
+	prepareInput(m, p, &j)
 	defer a.lock("submit")()
 	var prior string
 	e := a.db.QueryRow("SELECT body FROM jobs WHERE file=? AND due IS NOT NULL", j.File).Scan(&prior)
@@ -107,13 +90,16 @@ func (a *App) save(j Job, next int64) {
 	if j.Active {
 		due = next
 	}
-	_, e := a.db.Exec("UPDATE jobs SET body=?,due=? WHERE id=?", encode(j), due, j.ID)
+	_, e := a.db.Exec("UPDATE jobs SET body=?,due=?,phase=? WHERE id=?", encode(j), due, phase(j), j.ID)
 	check(e, "busy")
 }
 func (a *App) list(p Payload) M {
+	if p.Scene == "" {
+		return a.overview(p.Page)
+	}
 	var total, active int
-	check(a.db.QueryRow("SELECT count(*),count(due) FROM jobs WHERE (?='' OR scene=?)", p.Scene, p.Scene).Scan(&total, &active), "storage")
-	rows, e := a.db.Query("SELECT body,cancel FROM jobs WHERE (?='' OR scene=?) ORDER BY rowid DESC LIMIT 20 OFFSET ?", p.Scene, p.Scene, max(0, p.Page-1)*20)
+	check(a.db.QueryRow("SELECT count(*),count(due) FROM jobs WHERE scene=?", p.Scene).Scan(&total, &active), "storage")
+	rows, e := a.db.Query("SELECT body,cancel FROM jobs WHERE scene=? ORDER BY rowid DESC LIMIT 20 OFFSET ?", p.Scene, max(0, p.Page-1)*20)
 	check(e, "storage")
 	defer rows.Close()
 	items := []Job{}
@@ -126,57 +112,125 @@ func (a *App) list(p Payload) M {
 		items = append(items, j)
 	}
 	check(rows.Err(), "storage")
-	if p.Scene == "" && len(items) > 0 {
-		a.sceneCodes(items)
-	}
+
 	result := M{"Items": items, "Total": total, "Active": active}
-	if p.Scene != "" {
-		result["Configured"] = a.cfg.URL != ""
-		var completed bool
-		check(a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE scene=? AND due IS NULL
-			AND json_extract(body,'$.Status')='succeeded')`, p.Scene).Scan(&completed), "storage")
-		result["Completed"] = completed
-		result["Running"] = false
-		if active > 0 {
-			var running bool
-			check(a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE scene=? AND due IS NOT NULL AND (cancel=1 OR json_extract(body,'$.Status') NOT IN ('pending','queued')))`, p.Scene).Scan(&running), "storage")
-			result["Running"] = running
-		}
+	result["Configured"] = a.cfg.URL != ""
+	var completed bool
+	check(a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE scene=? AND due IS NULL
+			AND (phase='ready' OR (batch='' AND json_extract(body,'$.Status')='succeeded')))`, p.Scene).Scan(&completed), "storage")
+	result["Completed"] = completed
+	result["Running"] = false
+	if active > 0 {
+		var running bool
+		check(a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE scene=? AND due IS NOT NULL AND (cancel=1 OR json_extract(body,'$.Status') NOT IN ('waiting','pending','queued')))`, p.Scene).Scan(&running), "storage")
+		result["Running"] = running
 	}
 	return result
 }
-func (a *App) dispatch() bool {
-	var id string
-	e := a.db.QueryRow("SELECT id FROM jobs WHERE due<=? ORDER BY due,rowid LIMIT 1", now()).Scan(&id)
-	if e == sql.ErrNoRows {
-		return false
+
+// Reserve one native upload under the same lock used by progress checks.
+// Release the lock before asking Stash to start the worker.
+func (a *App) reserveUpload() (Job, bool) {
+	release := a.tryLock("worker")
+	if release == nil {
+		return Job{}, true
 	}
-	check(e, "storage")
-	// One queued worker per instance. Expire abandoned dispatches after a restart.
+	defer release()
+	id := a.nextJob()
+	if id == "" {
+		return Job{}, false
+	}
 	r := a.exec("INSERT INTO kv VALUES('dispatch',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(kv.v AS INTEGER)<=?", now()+90, now())
 	if n, _ := r.RowsAffected(); n == 0 {
-		return true
+		return Job{}, true
 	}
-	j := a.get(id)
+	return a.get(id), true
+}
+
+func (a *App) dispatch() bool {
+	j, pending := a.reserveUpload()
+	if j.ID == "" {
+		return pending
+	}
+	if j.Label == "" {
+		j.Label = "Scene " + j.Scene
+	}
 	var out struct{ RunPluginTask string }
 	a.gql(`mutation($args:Map!,$description:String!){runPluginTask(plugin_id:"`+plugin+`",task_name:"Synchronize subtitles",description:$description,args_map:$args)}`, M{"args": M{"operation": "worker"}, "description": "WhisperJAV · " + j.Label}, &out)
 	return true
 }
 func (a *App) worker() any {
+	// Yield to the native queue between steps without waiting for the timer.
+	chain := false
+	defer func() {
+		if chain && a.timerEnabled() {
+			a.kick()
+		}
+	}()
 	defer a.lock("worker")()
 	defer a.set("dispatch", "0")
-	var id string
-	e := a.db.QueryRow("SELECT id FROM jobs WHERE due<=? ORDER BY due,rowid LIMIT 1", now()).Scan(&id)
-	if e == sql.ErrNoRows {
+	id := a.nextJob()
+	if id == "" {
 		return false
 	}
-	check(e, "storage")
 	j := a.get(id)
+	chain = j.Batch != ""
+	return a.process(j)
+}
+
+// Reconcile already submitted jobs without adding entries to Stash's task history.
+// A pending native worker takes precedence over a new reconciliation pass.
+func (a *App) syncProgress() bool {
+	worked := a.reconcile()
+	return a.dispatch() || worked
+}
+
+func (a *App) reconcile() bool {
+	release := a.tryLock("worker")
+	if release == nil {
+		return false
+	}
+	defer release()
+	var queued bool
+	check(a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM kv WHERE k='dispatch' AND CAST(v AS INTEGER)>?)", now()).Scan(&queued), "storage")
+	if queued {
+		return false
+	}
+	// Bound work per pass and use one cutoff so a slow response cannot cause a second check.
+	cutoff := now()
+	for i := 0; i < batchWindow; i++ {
+		var id string
+		err := a.db.QueryRow(`SELECT id FROM jobs WHERE due IS NOT NULL AND phase!='waiting' AND due<=?
+          AND json_extract(body,'$.RemoteID')!=''
+          ORDER BY cancel DESC, due,rowid LIMIT 1`, cutoff).Scan(&id)
+		if err == sql.ErrNoRows {
+			return i > 0
+		}
+		check(err, "storage")
+		a.process(a.get(id))
+	}
+	return true
+}
+
+func (a *App) process(j Job) bool {
+	var plan Plan
+	if j.Batch != "" {
+		var ok bool
+		plan, ok = a.admit(j)
+		if !ok {
+			return false
+		}
+	}
 	delay := int64(5)
 	func() {
 		defer func() {
 			if err := recover(); err != nil {
 				j.Problem = safe(err)
+				if j.Batch != "" && j.Status == "waiting" && slices.Contains([]string{"media", "audio", "no_track"}, j.Problem) {
+					j.Status = "skipped"
+					j.Active = false
+					return
+				}
 				j.Failures++
 				if transient(j.Problem) {
 					delay = int64(min(300, 5<<min(6, j.Failures)))
@@ -186,9 +240,20 @@ func (a *App) worker() any {
 			}
 		}()
 		j.Problem = ""
+		if j.Status == "waiting" && !j.Cancel {
+			if j.Server != a.cfg.URL {
+				fail("server_changed")
+			}
+			a.prepareBatch(&j, plan)
+			if !j.Active {
+				return
+			}
+			j.Cancel = a.get(j.ID).Cancel
+		}
 		a.advance(&j)
 		j.Failures = 0
 	}()
+	a.blockBatch(j)
 	a.save(j, now()+delay)
 	if !j.Active && (j.Status == "canceled" || j.Problem == "limit" || j.Problem == "http_413" || j.Problem == "http_422") {
 		os.Remove(a.input(j))
@@ -200,6 +265,11 @@ func transient(code string) bool {
 }
 func (a *App) input(j Job) string { return filepath.Join(a.dir, "temp", j.ID) }
 func (a *App) advance(j *Job) {
+	if j.Cancel && j.RemoteID == "" && j.Status != "uploading" {
+		j.Status = "canceled"
+		j.Active = false
+		return
+	}
 	if j.Server != a.cfg.URL {
 		fail("server_changed")
 	}
@@ -212,11 +282,6 @@ func (a *App) advance(j *Job) {
 		return
 	}
 	if j.RemoteID == "" {
-		if j.Cancel && j.Status != "uploading" {
-			j.Status = "canceled"
-			j.Active = false
-			return
-		}
 		m := a.media(j.Scene, j.File, false)
 		if m.Stamp != j.Stamp {
 			fail("changed")
@@ -325,15 +390,24 @@ func (a *App) syncArtifacts(j *Job) {
 }
 func (a *App) action(op string, p Payload) any {
 	if op == "cancel" {
-		a.exec("UPDATE jobs SET cancel=1,due=0 WHERE id=? AND due IS NOT NULL", p.ID)
-		return a.dispatch()
+		a.exec(`UPDATE jobs SET cancel=1,
+        due=CASE WHEN phase='waiting' THEN NULL ELSE 0 END,
+        body=CASE WHEN phase='waiting' THEN json_set(body,'$.Active',json('false'),'$.Status','canceled') ELSE body END,
+        phase=CASE WHEN phase='waiting' THEN 'canceled' ELSE phase END WHERE id=? AND due IS NOT NULL`, p.ID)
+		return a.syncProgress()
 	}
+	kick := false
+	defer func() {
+		if kick {
+			a.kick()
+		}
+	}()
 	defer a.lock("worker")()
 	if op == "clear" {
 		if !p.Confirm {
 			fail("confirm")
 		}
-		rows, err := a.db.Query(`DELETE FROM jobs WHERE due IS NULL AND json_extract(body,'$.Status') IN ('succeeded','canceled') AND NOT EXISTS (SELECT 1 FROM json_each(body,'$.Artifacts') WHERE json_extract(value,'$.State') NOT IN ('synced','written','partial')) RETURNING body`)
+		rows, err := a.db.Query(`DELETE FROM jobs WHERE batch='' AND due IS NULL AND json_extract(body,'$.Status') IN ('succeeded','canceled') AND NOT EXISTS (SELECT 1 FROM json_each(body,'$.Artifacts') WHERE json_extract(value,'$.State') NOT IN ('synced','written','partial')) RETURNING body`)
 		check(err, "storage")
 		defer rows.Close()
 		for rows.Next() {
@@ -349,6 +423,9 @@ func (a *App) action(op string, p Payload) any {
 		return true
 	}
 	j := a.get(p.ID)
+	if j.Batch != "" && op == "retry" {
+		fail("batch_retry")
+	}
 	if j.Server != a.cfg.URL {
 		fail("server_changed")
 	}
@@ -369,7 +446,8 @@ func (a *App) action(op string, p Payload) any {
 		j.Problem = ""
 		a.save(j, 0)
 		a.exec("UPDATE jobs SET cancel=0 WHERE id=?", j.ID)
-		return a.dispatch()
+		kick = true
+		return true
 	case "replace", "resync":
 		defer a.lock("submit")()
 		var other int
@@ -428,4 +506,33 @@ func (a *App) sceneCodes(jobs []Job) {
 			}
 		}
 	}
+}
+
+func prepareInput(m Media, p Payload, j *Job) {
+	if p.Mode == "translate" {
+		j.Source = m.sub(p.Source, p.Hash)
+		if j.Source.State == "invalid" {
+			fail("subtitle")
+		}
+		if p.Options.Language == "" {
+			fail("language")
+		}
+	} else {
+		if len(m.Tracks) == 0 {
+			fail("audio")
+		}
+		j.Track = -1
+		for i, t := range m.Tracks {
+			if p.Track == t.Index || p.Track < 0 && (i == 0 || t.Disposition.Default == 1) {
+				j.Track = t.Index
+			}
+		}
+		if j.Track < 0 {
+			fail("audio")
+		}
+	}
+	probe, err := os.CreateTemp(filepath.Dir(m.File.Path), ".wj-check-*")
+	check(err, "directory_check_failed")
+	probe.Close()
+	check(os.Remove(probe.Name()), "directory_check_failed")
 }

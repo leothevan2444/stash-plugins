@@ -1,6 +1,6 @@
 # WhisperJAV Headless Companion
 
-Generate or translate subtitles for one scene from the **Subtitles** tab on a Stash scene. Stash plays the resulting sidecars with its native player. The plugin works independently of the other plugins in this source.
+Process selected or filtered scenes from **Scenes**, or generate and translate subtitles from a scene’s **Subtitles** tab. Stash plays the resulting sidecars with its native player. The plugin works independently of the other plugins in this source.
 
 ## Setup
 
@@ -10,6 +10,29 @@ Generate or translate subtitles for one scene from the **Subtitles** tab on a St
 4. Give Stash write access to the intended video directory for automatic saving. The plugin creates and removes an empty temporary file beside the video before submitting a task. If creation fails, submission stops before audio extraction or upload. Keep the Stash configuration directory persistent and allow temporary space for one extracted audio file. Background sync is enabled by default.
 
 Use a trusted Headless endpoint and a private network or HTTPS. Stash sends audio or subtitle text to Headless. New uploads include the fixed source tag `Stash` and use the studio code as the filename stem, falling back to `scene-<Stash scene ID>`. For example, `DEMO-123.flac` or `scene-42.vtt`. The plugin does not send the scene title, library tags or original file path in upload metadata. The local sidecar still uses the video basename. Translation can send subtitle text to its configured provider. Headless manages model availability, remote file retention and provider credentials.
+
+## Batch subtitles
+
+Open **Scenes → Batch subtitles**, or select scenes to limit the action to those IDs. With no selection the dialog includes every matching page. An unfiltered list covers the whole library. Check the scope and estimated count before starting. A preview keeps its scene IDs and primary file IDs for up to one hour. Reopen the dialog to refresh the selection or subtitle index. Browsing or opening a preview never starts a media job.
+
+| Action | When to use it | Uploaded input |
+| --- | --- | --- |
+| Generate subtitles | Add missing originals. Keep **Translate subtitles** checked to also produce a missing translation during recognition. Scenes with an original are skipped. | Extracted audio |
+| Translate subtitles | Add missing translations where exactly one matching original exists. | Existing subtitle |
+| Complete missing subtitles | Fill either gap. Translate an existing original, generate only the original when the target exists, or produce both together. | Existing subtitle or extracted audio |
+
+Choose explicit source and target languages for reliable matching. The dialog starts with plugin settings and uses advertised translation language defaults for empty language selections. Changes apply only to this batch. The default audio stream falls back to the first audio stream. **Match source language or skip** requires a matching language tag. Batches use the primary video and keep all existing files. They never replace an existing subtitle automatically.
+
+Estimates use the Stash index and active jobs. Rescan externally added or removed subtitles before opening a preview. SRT and VTT both count regardless of the output format. Unknown languages, ambiguous originals, missing files and active work can cause skips. Before processing a candidate the plugin checks the actual files, audio stream when needed and directory permissions. A change that would switch from an audio upload to a subtitle upload or vice versa requires a new preview.
+
+**Start processing** opens progress details. Close them at any time and reopen the batch from the plugin’s **Tasks** tab. Each batch occupies one row. The progress counter includes skipped, failed and canceled scenes. Filter the children by status and use scene links to inspect individual files. Lists show 20 entries per page.
+
+- **Pause** stops new admissions. Work already admitted continues through delivery. **Resume** releases the remaining queue.
+- **Cancel batch** drops waiting work and requests cancellation for active jobs. Saved subtitles remain.
+- **Retry failed scenes** is available after processing ends. It excludes completed and skipped scenes. Delivery retries reuse existing results. Remote retries may incur provider charges. Review unresolved conflicts in the scene task history.
+- Check the service address, credentials and temporary storage if processing pauses unexpectedly. Restore the original service address before resuming. Temporary network failures back off automatically.
+
+The local queue persists in the plugin database. It prepares one upload at a time and admits up to three batch children across all batches, including remote processing and delivery. Interactive work can run between steps. Headless controls actual model concurrency. No extra scheduler is required.
 
 ## Scene workflow
 
@@ -41,7 +64,7 @@ Home and grid cards show a **CC** pill above the resolution and duration when St
 
 ## Background sync
 
-The built-in Linux service checks pending work every 30 seconds and continues after the browser closes. No additional deployment is needed. After installing the plugin, refresh Stash to load the UI. The service starts automatically on that first load. Opening the plugin settings or submitting a task also checks the service. **Stop** in the plugin settings persists across restarts. Choose **Start** to enable it again. Stopping background checks leaves tasks intact. Open task views can still check active work.
+The built-in Linux service checks every 30 seconds when idle and about every five seconds while work is pending and continues after the browser closes. No additional deployment is needed. After installing the plugin, refresh Stash to load the UI. The service starts automatically on that first load. Opening the plugin settings or submitting a task also checks the service. **Stop** in the plugin settings persists across restarts. Choose **Start** to enable it again. Stopping background checks leaves tasks intact. Open task views can still check active work.
 
 Stash v0.31.1 and v0.32.0 provide no plugin installation or startup hook. After a restart the first UI load, return to a visible page, browser reconnection or newly created scene can restore the service. If none of these events occurs, work may wait. Expand the hook summary below **Built-in background sync** in the plugin’s **Settings** tab to see the trigger. The scene creation hook only checks whether the service needs to start. It never submits a transcription or translation for the new scene. Multiple triggers share a nonblocking process lock.
 
@@ -51,4 +74,4 @@ The service keeps the Stash plugin session in memory and exits when the plugin i
 
 The plugin stores settings (including the API key), job history, temporary uploads, cached artifacts and backups under `plugin-data/whisperjav-headless-companion/` in the actual Stash configuration directory. Protect this directory like the Stash configuration. Backups use the SHA-256 of the original bytes and file extension. They are retained until manually removed. A changed server or media identity blocks unsafe recovery. Restore the original server address before retrying its tasks.
 
-A native worker handles extraction and upload, or a short synchronization pass. Stash's queue is released between checks while Headless runs recognition and translation. One active task is allowed per media file. Batch actions, library-wide backfill and automatic submission on ingestion are outside this release.
+Native workers handle input preparation and upload. The built-in service and open task views check remote progress and delivery directly. Progress checks do not enqueue native tasks. Stash still lists explicit **Sync progress** actions and scans of saved subtitles. One active task is allowed per media file. Automatic submission on ingestion is outside this release.

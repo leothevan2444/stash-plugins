@@ -3,16 +3,21 @@
   if (!w) return;
   const { api, React, h, useText, useRead, useAction, rpc, message, button, dialog, notify } = w;
   const labels = {
+    partial_failure:'部分失败', waiting: '等待', active:'处理中', ready:'就绪', paused:'已暂停', skipped:'已跳过', complete:'补全字幕',
     pending: '等待处理', preparing: '准备中', uploading: '上传中', queued: '排队中', running: '运行中', retrying: '重试中',
     canceling: '取消中', canceled: '已取消', succeeded: '已完成', failed: '失败', synced: '就绪', scanning: '等待识别',
     conflict: '已有同语言字幕', error: '同步失败', written: '已写入非主文件', partial: '不完整',
     generate: '生成字幕', both: '生成并翻译', translate: '翻译字幕', waiting_translation: '等待翻译', translating: '翻译中',
     original: '原文', translation: '译文', completed: '已完成', transcribing: '转写中',
   };
-  const names = { both: 'Generate and translate', generate: 'Generate subtitles', translate: 'Translate subtitles', synced: 'Ready', written: 'Saved to secondary file', conflict: 'Existing subtitle', scanning: 'Indexing' };
+  const names = { partial_failure:'Partially failed', complete:'Complete missing subtitles', active:'Processing', ready:'Ready', paused:'Paused', waiting:'Waiting', skipped:'Skipped', both: 'Generate and translate', generate: 'Generate subtitles', translate: 'Translate subtitles', synced: 'Ready', written: 'Saved to secondary file', conflict: 'Existing subtitle', scanning: 'Indexing' };
   const label = (s, t) => t(names[s] || s, labels[s] || s);
   function status(j, t) {
-    const text = j.Cancel && j.Active ? 'canceling' : j.Status;
+    let text = j.Cancel && j.Active ? 'canceling' : j.Status;
+    if (j.Batch && !j.Active && !['skipped','canceled'].includes(j.Status)) {
+      text = j.Cancel ? 'canceled' : j.Status==='succeeded' && !j.Problem && j.Artifacts?.length &&
+        j.Artifacts.every(x=>['synced','written'].includes(x.State)) ? 'ready' : 'failed';
+    }
     return label(text,t) + (j.Percent != null && j.Status === 'running' ? ' ' + Math.round(j.Percent) + '%' : '');
   }
   function useJobs(scene) {
@@ -41,7 +46,7 @@
     const note = error && h('div', { className: 'text-danger' }, message(error,t));
     const sync = j => (j.Artifacts || []).map(x => x.Language + ' · ' + label(x.State,t)).join(', ') || '—';
     const link = (j, compact = false) => h(api.libraries.ReactRouterDOM.Link, { to: '/scenes/' + j.Scene, title: j.Scene + ' · ' + j.Label }, compact ? (j.Code || j.Scene) : (j.Label || '#' + j.Scene));
-    const details = job && dialog(t('Subtitle task','字幕任务'), h(React.Fragment, null,
+    const details = selected.startsWith('batch:') ? h(w.BatchDetails,{id:selected.slice(6),close:()=>select('')}) : job?.Group ? h(w.BatchDetails,{ id:job.ID,close:()=>select('') }) : job && dialog(t('Subtitle task','字幕任务'), h(React.Fragment, null,
       link(job), h('div', null, job.ID), h('p', null, status(job,t), ' · ', label(job.Stage,t)),
       h('div', null, t('Remote task', '远端任务'), ' ', job.RemoteID || '—', ' · ', t('Attempt', '执行次数'), ' ', job.Attempt),
       h('div', null, t('File ID', '文件 ID'), ' ', job.File, ' · ', job.Source.Name || t('Audio stream', '音轨') + ' ' + job.Track),
@@ -55,8 +60,9 @@
         x.State === 'conflict' && x.Replaceable && button(t('Replace','替换'), () => invoke('replace',{ ID: job.ID, Source: x.ID, Hash: x.Existing },t('Back up and replace the existing subtitle?', '备份并替换现有字幕？')),action.busy))),
       note, action.alert),
       h(React.Fragment, null,
+        job.Batch && button(t('View batch','查看批次'),()=>select('batch:'+job.Batch)),
         job.Active && button(t('Cancel task','取消任务'), () => invoke('cancel',{ ID: job.ID }), action.busy || job.Cancel),
-        !job.Active && (job.Status === 'failed' || job.Problem && job.Problem !== 'empty') && button(job.TranslationRetry ? t('Retry translation','重试翻译') : t('Retry','重试'), () => invoke('retry',{ ID: job.ID }),action.busy),
+        !job.Batch && !job.Active && (job.Status === 'failed' || job.Problem && job.Problem !== 'empty') && button(job.TranslationRetry ? t('Retry translation','重试翻译') : t('Retry','重试'), () => invoke('retry',{ ID: job.ID }),action.busy),
         button(t('Close','关闭'), () => select(''))), () => select(''));
     return h('div', { className: 'wj-tasks' },
       !job && note, !job && action.alert,
@@ -70,7 +76,7 @@
         h('thead', null, h('tr',null,[t('Task ID','任务 ID'),t('Scene','影片'),t('Action','操作'),t('Status','执行状态'),t('Subtitles','字幕同步'),t('Created','创建时间')].map(x => h('th',{key:x},x)))),
         h('tbody', null, rows.map(j => h('tr',{ key:j.ID },
           h('td',null,h('button',{ type:'button', className:'btn btn-link btn-sm p-0', title:j.ID, onClick:()=>select(j.ID) },j.ID.slice(0,8))),
-          h('td',null,link(j,true)),h('td',null,label(j.Mode,t)),h('td',null,status(j,t),j.Problem && ' ⚠'),h('td',null,sync(j)),h('td',null,new Date(j.Created*1000).toLocaleString())))))) : h('p',{className:'text-muted'},t('No subtitle tasks','暂无字幕任务')),
+          h('td',null,j.Group ? t('Batch','批量任务') : link(j,true)),h('td',null,label(j.Mode,t)),h('td',null,status(j,t),j.Problem && ' ⚠'),h('td',null,j.Group ? j.Done+' / '+j.Total : sync(j)),h('td',null,new Date(j.Created*1000).toLocaleString())))))) : h('p',{className:'text-muted'},t('No subtitle tasks','暂无字幕任务')),
       (!scene || pages > 1) && h('nav',{className:'content wj-pagination','aria-label':t('Task pages','任务分页')},
         h('span',{className:'text-muted small','aria-live':'polite'},
           t('Page '+page+' · '+(list?.Total ?? 0)+' entries','第 '+page+' 页 · 共 '+(list?.Total ?? 0)+' 项')),
@@ -78,5 +84,5 @@
           button(t('Previous page','上一页'),()=>setPage(page-1),page<=1 || action.busy),
           button(t('Next page','下一页'),()=>setPage(page+1),page>=pages || action.busy))), details);
   }
-  Object.assign(w,{ Tasks, ManagerTasks, useJobs, label });
+  Object.assign(w,{ Tasks, ManagerTasks, useJobs, label, status });
 })(globalThis.WhisperJAVCompanion);

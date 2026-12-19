@@ -4,14 +4,15 @@
   const { React, api, h, useText, rpc, useAction, select, message } = w;
   const { Form, Nav, Button } = api.libraries.Bootstrap;
   const languageNames = { japanese: '日语', english: '英语', chinese: '中文', korean: '韩语', portuguese: '葡萄牙语', spanish: '西班牙语', french: '法语', italian: '意大利语', thai: '泰语', indonesian: '印尼语' };
-  function Options({ value, change, caps, mode, disabled }) {
+  function Options({ value, change, caps, mode, disabled, batch }) {
     const t = useText();
     const languages = list => (list || []).map(x => [x, t(x, languageNames[x] || x)]);
     const available = obj => Object.keys(obj || {}).filter(k => obj[k].Available);
     const pipelines = caps?.Pipelines, providers = caps?.Providers || {};
     function field(key, label, list, reset) {
       if (value[key] && !list.some(x => (Array.isArray(x) ? x[0] : x) === value[key])) list = [...list, value[key]];
-      return select(label, value[key], list, v => change({ ...value, ...reset, [key]: v }), t('Headless default', '跟随 Headless'), mode ? null : key, disabled);
+      const placeholder = batch && ['Language','Target'].includes(key) ? t('Choose language','选择语言') : t('Headless default', '跟随 Headless');
+      return select(label, value[key], list, v => change({ ...value, ...reset, [key]: v }), placeholder, mode ? null : key, disabled);
     }
     const advanced = [
       mode !== 'translate' && field('Model', t('Speech model', '转写模型'), available(pipelines?.[value.Pipeline]?.Models)),

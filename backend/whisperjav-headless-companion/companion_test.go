@@ -88,7 +88,7 @@ func TestRemoteActionsAndPartialResults(t *testing.T) {
 			a.cfg.URL = s.URL
 			j := Job{ID: "test", RemoteID: "r", Status: tc.state, Server: s.URL, Active: true, Options: Options{Format: "srt"}}
 			a.exec("INSERT INTO jobs(id,body,due,cancel) VALUES(?,?,0,?)", j.ID, encode(j), tc.cancel)
-			a.worker()
+			a.syncProgress()
 			if <-requests != "GET /api/v1/tasks/r" {
 				t.Fatal("failed to reconcile first")
 			}
@@ -111,7 +111,7 @@ func TestOfflineSyncAndCleanup(t *testing.T) {
 	j := Job{ID: "job", RemoteID: "expired", Status: "succeeded", Active: true, Artifacts: []Artifact{{ID: "art", State: "synced"}}}
 	a.exec("INSERT INTO jobs(id,body,due) VALUES(?,?,0)", j.ID, encode(j))
 	check(os.WriteFile(a.cache(j.ID, "art"), []byte("data"), 0600), "storage")
-	a.worker()
+	a.syncProgress()
 	if got := a.get(j.ID); got.Active || got.Problem != "" {
 		t.Fatal("unexpected remote lookup")
 	}
@@ -272,5 +272,68 @@ func TestUploadMetadata(t *testing.T) {
 		a.cfg.URL = server.URL
 		a.upload(&restored, path)
 		server.Close()
+	}
+}
+
+func TestProgressNeverQueuesNativeTasks(t *testing.T) {
+	a := testApp(t)
+	checks := make(chan string, 16)
+	queue := make(chan string, 16)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/graphql" {
+			var request struct{ Query string }
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Error(err)
+			}
+			if strings.Contains(request.Query, "runPluginTask") {
+				queue <- request.Query
+				fmt.Fprint(w, `{"data":{"runPluginTask":"1"}}`)
+				return
+			}
+			fmt.Fprint(w, encode(M{"data": M{"plugins": []M{{"id": plugin, "enabled": true}}}}))
+			return
+		}
+		id := filepath.Base(r.URL.Path)
+		checks <- r.Header.Get("Authorization")
+		fmt.Fprint(w, encode(M{"id": id, "status": "running", "progress": M{"percent": 42}}))
+	}))
+	defer server.Close()
+	a.base = server.URL
+	a.cfg.URL = server.URL
+	for i := 0; i < batchWindow; i++ {
+		id := fmt.Sprint(i)
+		j := Job{ID: id, File: id, Server: server.URL, RemoteID: id, Status: "queued", Active: true}
+		a.exec("INSERT INTO jobs(id,file,body,due) VALUES(?,?,?,0)", id, id, encode(j))
+	}
+	for _, key := range []string{"old", "new"} {
+		a.set("config", encode(M{"Settings": a.cfg, "Key": key}))
+		a.exec("UPDATE jobs SET due=0")
+		if keep, healthy := a.timerTick(); !keep || !healthy {
+			t.Fatal("background check failed")
+		}
+		a.handle(Request{Operation: "sync"})
+		if len(checks) != batchWindow || len(queue) != 0 {
+			t.Fatalf("checks %d, native tasks %d", len(checks), len(queue))
+		}
+		for len(checks) > 0 {
+			if <-checks != "Bearer "+key {
+				t.Fatal("stale timer credentials")
+			}
+		}
+	}
+	if j := a.get("0"); j.Status != "running" || j.Percent == nil || *j.Percent != 42 {
+		t.Fatal("progress not persisted")
+	}
+	a.exec("UPDATE jobs SET due=0")
+	a.handle(Request{Operation: "sync"})
+	if len(checks) != batchWindow || len(queue) != 0 {
+		t.Fatal("manual sync created a task or skipped progress")
+	}
+	j := Job{ID: "new", File: "new", Status: "pending", Active: true}
+	a.exec("INSERT INTO jobs(id,file,body,due) VALUES(?,?,?,0)", j.ID, j.File, encode(j))
+	a.syncProgress()
+	a.syncProgress()
+	if len(queue) != 1 {
+		t.Fatalf("expected one native upload, got %d", len(queue))
 	}
 }
