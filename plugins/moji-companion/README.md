@@ -1,6 +1,6 @@
 # Moji Companion
 
-UI-only Stash plugin that brings Moji performer subscription status, quick subscription actions, check triggers, and contextual navigation into Stash.
+UI-only Stash plugin that brings Moji performer subscription status, quick subscription actions, check triggers, and contextual navigation into Stash. See the [Moji project](https://github.com/leothevan2444/moji) for server setup.
 
 ## Scope
 

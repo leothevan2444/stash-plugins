@@ -1,6 +1,6 @@
 # WhisperJAV Headless Companion
 
-Process selected or filtered scenes from **Scenes**, or generate and translate subtitles from a scene’s **Subtitles** tab. Stash plays the resulting sidecars with its native player. The plugin works independently of the other plugins in this source.
+Process selected or filtered scenes from **Scenes**, or generate and translate subtitles from a scene’s **Subtitles** tab. Stash plays the resulting sidecars with its native player. The plugin works independently of the other plugins in this source. See the [WhisperJAV Headless project](https://github.com/leothevan2444/WhisperJAV-Headless) for server setup.
 
 ## Setup
 
