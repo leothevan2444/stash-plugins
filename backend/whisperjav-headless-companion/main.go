@@ -30,8 +30,9 @@ type Options struct {
 	Language, Pipeline, Model, Provider, TranslationModel, Target, Format string
 }
 type Settings struct {
-	URL      string
-	Defaults Options
+	GenerateOnCreate bool
+	URL              string
+	Defaults         Options
 }
 type Payload struct {
 	Scope                                    Scope
@@ -89,7 +90,10 @@ func main() {
 	}()
 	var in struct {
 		Server Connection `json:"server_connection"`
-		Args   Request
+		Args   struct {
+			Request
+			HookContext struct{ ID json.Number } `json:"hookContext"`
+		}
 	}
 	check(json.NewDecoder(io.LimitReader(os.Stdin, 2*maxSub)).Decode(&in), "input")
 	c := in.Server
@@ -109,6 +113,7 @@ func main() {
 	if in.Args.Operation == "scene.created" {
 		// Stash waits for hooks. Never open the full database or call GraphQL here.
 		reply["data"] = a.tryTimer()
+		a.recordScene(in.Args.HookContext.ID.String())
 		reply["ok"] = true
 		return
 	}
@@ -118,7 +123,7 @@ func main() {
 	case "batch.start", "batch.resume", "batch.retry", "submit", "retry", "resync", "replace", "sync", "settings.panel":
 		a.tryTimer()
 	}
-	reply["data"] = a.handle(in.Args)
+	reply["data"] = a.handle(in.Args.Request)
 	reply["ok"] = true
 }
 func safe(v any) string {
@@ -234,7 +239,18 @@ func (a *App) handle(req Request) any {
 		if p.Key != "" {
 			a.key = p.Key
 		}
-		a.set("config", encode(M{"Settings": c, "Key": a.key}))
+		tx, err := a.db.Begin()
+		check(err, "storage")
+		defer tx.Rollback()
+		_, err = tx.Exec("INSERT OR REPLACE INTO kv VALUES('config',?)", encode(M{"Settings": c, "Key": a.key}))
+		check(err, "storage")
+		if !c.GenerateOnCreate || a.cfg.URL != c.URL {
+			_, err = tx.Exec("DELETE FROM kv WHERE k GLOB 'ingest:*'")
+			check(err, "storage")
+		}
+		_, err = tx.Exec("DELETE FROM kv WHERE k IN ('ingest_problem','ingest_retry')")
+		check(err, "storage")
+		check(tx.Commit(), "storage")
 		return true
 	case "test":
 		return a.capabilities()

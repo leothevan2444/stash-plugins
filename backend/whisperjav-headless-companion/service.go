@@ -98,7 +98,7 @@ func (a *App) timerStatus() M {
 		lock.Close()
 	}
 	last, _ := strconv.ParseInt(a.value("timer_last"), 10, 64)
-	return M{"Enabled": a.timerEnabled(), "Running": running, "Internal": last, "Healthy": running && last > 0 && now()-last <= 90}
+	return M{"ImportProblem": a.value("ingest_problem"), "Enabled": a.timerEnabled(), "Running": running, "Internal": last, "Healthy": running && last > 0 && now()-last <= 90}
 }
 
 func runTimer() {
@@ -181,6 +181,7 @@ func (a *App) timerTick() (keep, healthy bool) {
 			// The service outlives individual settings edits and credential changes.
 			a.loadSettings()
 			a.syncProgress()
+			a.importScenes()
 			a.set("timer_last", strconv.FormatInt(now(), 10))
 			return true, true
 		}
@@ -190,6 +191,6 @@ func (a *App) timerTick() (keep, healthy bool) {
 
 func (a *App) hasWork() bool {
 	var work bool
-	check(a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM jobs WHERE due IS NOT NULL)").Scan(&work), "storage")
+	check(a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM jobs WHERE due IS NOT NULL) OR EXISTS(SELECT 1 FROM kv WHERE k GLOB 'ingest:*')").Scan(&work), "storage")
 	return work
 }

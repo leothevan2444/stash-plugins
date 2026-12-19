@@ -16,8 +16,8 @@ The source becomes available after GitHub Pages is enabled and deployment succee
 
 | Plugin | Features |
 | --- | --- |
-| [WhisperJAV Headless Companion](plugins/whisperjav-headless-companion/README.md) | Generate, translate or complete missing subtitles for individual scenes and batches. Save sidecars and verify native playback. |
-| [Metadata Translator](plugins/metadata-translator/README.md) | Translate scene titles and details with a browser display switch, manual/batch work, and on-demand translation. |
+| [WhisperJAV Headless Companion](plugins/whisperjav-headless-companion/README.md) | Generate, translate or complete missing subtitles for individual scenes and batches. Optionally generate originals on import. Save sidecars and verify native playback. |
+| [Metadata Translator](plugins/metadata-translator/README.md) | Translate scene titles and details with a browser display switch, manual/batch work, on-demand translation and optional translation on import. |
 | [Moji Companion](plugins/moji-companion/README.md) | Manage performer subscriptions, check for updates and open related Moji pages from Stash. |
 | [JAV Enhancer](plugins/jav-enhancer/README.md) | Scene codes and performer names in grid, list, and preview wall views; prominent codes and titles on scene detail pages. |
 

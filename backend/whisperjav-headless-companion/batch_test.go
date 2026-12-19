@@ -155,3 +155,36 @@ func TestBatchFairness(t *testing.T) {
 		t.Fatal("interactive job should run first")
 	}
 }
+
+func TestIngestionOptIn(t *testing.T) {
+	a := testApp(t)
+	save := func(enabled bool) {
+		a.handle(Request{"settings.save", Payload{Settings: Settings{URL: "http://example.invalid", GenerateOnCreate: enabled}}})
+		a.loadSettings()
+	}
+	save(false)
+	a.recordScene("1")
+	if a.hasWork() {
+		t.Fatal("disabled hook queued work")
+	}
+	save(true)
+	for range 2 {
+		a.recordScene("2")
+	}
+	if !a.hasWork() || a.value("ingest:2") != "2" {
+		t.Fatal("missing import")
+	}
+	a.set("timer_enabled", "0")
+	a.importScenes()
+	if a.value("ingest:2") != "2" {
+		t.Fatal("manual stop ignored")
+	}
+	save(false)
+	if a.hasWork() {
+		t.Fatal("pending import retained")
+	}
+	p := Plan{Mode: "generate"}
+	if _, reason := p.decide([]string{"en"}); reason != "covered" {
+		t.Fatal("unknown source could replace an existing subtitle")
+	}
+}

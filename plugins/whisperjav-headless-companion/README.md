@@ -64,11 +64,19 @@ Double-click a cue or press Enter on its text to edit that line. Opening another
 
 Home and grid cards show a **CC** pill above the resolution and duration when Stash has indexed captions. Up to two language codes are displayed with a count for additional languages. A spinner indicates pending subtitle work. The tooltip lists languages, formats and recorded origins. Cards batch requests and use indexed metadata without opening files. The Subtitles tab verifies actual file contents.
 
+## New scenes
+
+**Generate subtitles for newly added scenes** is off by default. Set the Headless address and review **Subtitle defaults** before turning it on. The built-in background service groups new scenes and generates original subtitles only. It sends extracted audio from the primary video with the same upload naming and source tag as manual generation. It never requests translation or uploads an existing subtitle in this mode.
+
+Choose a source language to skip matching sidecars. With the Headless language default, any recognized external SRT or VTT causes a skip to avoid duplicate recognition. Existing files and active work are protected. Use **Complete library subtitles…** to process older scenes or add translations.
+
+Stopping background sync leaves newly added IDs waiting until restart. Disabling automatic generation or changing the service address discards unclaimed IDs. Submitted batches remain in **Tasks** and can be canceled there. A temporary service failure leaves pending IDs available for another attempt.
+
 ## Background sync
 
 The built-in Linux service checks every 30 seconds when idle and about every five seconds while work is pending and continues after the browser closes. No additional deployment is needed. After installing the plugin, refresh Stash to load the UI. The service starts automatically on that first load. Opening the plugin settings or submitting a task also checks the service. **Stop** in the plugin settings persists across restarts. Choose **Start** to enable it again. Stopping background checks leaves tasks intact. Open task views can still check active work.
 
-Stash v0.31.1 and v0.32.0 provide no plugin installation or startup hook. After a restart the first UI load, return to a visible page, browser reconnection or newly created scene can restore the service. If none of these events occurs, work may wait. Expand the hook summary below **Built-in background sync** in the plugin’s **Settings** tab to see the trigger. The scene creation hook only checks whether the service needs to start. It never submits a transcription or translation for the new scene. Multiple triggers share a nonblocking process lock.
+Stash v0.31.1 and v0.32.0 provide no plugin installation or startup hook. After a restart the first UI load, return to a visible page, browser reconnection or newly created scene can restore the service. If none of these events occurs, work may wait. Expand the hook summary below **Generate subtitles for newly added scenes** in the plugin’s **Settings** tab to see the trigger. The scene creation hook checks whether the service needs to start and records the scene ID only when automatic generation is enabled. The service handles all media work. Multiple triggers share a nonblocking process lock.
 
 The service keeps the Stash plugin session in memory and exits when the plugin is disabled, removed or replaced. Open Stash again after upgrading. If the session becomes unusable, use **Restart** in plugin settings once the service has stopped. **Settings → Tasks → Sync progress** checks unfinished work once, including when automatic sync is stopped. The heading, button and explanation follow the Stash interface language (English or Chinese).
 
@@ -76,4 +84,4 @@ The service keeps the Stash plugin session in memory and exits when the plugin i
 
 The plugin stores settings (including the API key), job history, temporary uploads, cached artifacts and backups under `plugin-data/whisperjav-headless-companion/` in the actual Stash configuration directory. Protect this directory like the Stash configuration. Backups use the SHA-256 of the original bytes and file extension. They are retained until manually removed. A changed server or media identity blocks unsafe recovery. Restore the original server address before retrying its tasks.
 
-Native workers handle input preparation and upload. The built-in service and open task views check remote progress and delivery directly. Progress checks do not enqueue native tasks. Stash still lists explicit **Sync progress** actions and scans of saved subtitles. One active task is allowed per media file. Automatic submission on ingestion is outside this release.
+Native workers handle input preparation and upload. The built-in service and open task views check remote progress and delivery directly. Progress checks do not enqueue native tasks. Stash still lists explicit **Sync progress** actions and scans of saved subtitles. One active task is allowed per media file.

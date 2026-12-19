@@ -96,7 +96,7 @@ JAV Enhancer exposes a native plugin setting, **Show code in browser tabs**, ena
 
 ## WhisperJAV Headless Companion
 
-- First release scope covers a single scene, including generation, translation, writeback, native playback and restart recovery. Batch submission and automatic ingestion are separate future work.
+- Offer library completion after confirmation on both task pages. Opt-in scene creation automation generates missing originals only, using the regular batch queue. With no explicit source language, skip existing sidecars conservatively. A stopped service retains unclaimed IDs. Disabling automatic generation clears them.
 - Stash owns file selection and sidecars. Headless owns recognition, translation, model configuration and scheduling. Upload only extracted audio or the selected subtitle. Never upload video. Tag new uploads with the fixed source label Stash and name them using the studio code or scene ID. Keep library tags private and preserve upload metadata across retries.
 - The packaged Go backend persists tasks under the Stash configuration directory. Background sync defaults to enabled and honors explicit stops across restarts. Require no additional scheduler. Use a nonblocking singleton lock across coalesced browser events, task actions and the Scene.Create.Post hook. Stash waits for hooks, so avoid update hooks and keep network, scanning, queue dispatch and media processing out of the hook. Revisit startup recovery when Stash exposes an appropriate lifecycle event.
 - Execution and local save status are separate. Preserve complete originals after translation failure and retry local delivery independently. Never silently replace an existing caption.

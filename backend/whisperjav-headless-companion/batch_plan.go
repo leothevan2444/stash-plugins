@@ -51,6 +51,9 @@ func (p Plan) validate() {
 // Only translate and complete may send existing sidecars to Headless.
 func (p Plan) decide(tracks []string) (mode, reason string) {
 	src, dst := codes[p.Options.Language], codes[p.Options.Target]
+	if src == "" && len(tracks) > 0 {
+		return "", "covered"
+	}
 	n, target := 0, false
 	for _, v := range tracks {
 		switch lang(v) {
@@ -154,6 +157,11 @@ func (a *App) plan(p Payload, start bool) M {
 	}
 	var items []Candidate
 	check(json.Unmarshal([]byte(data), &items), "storage")
+	return a.schedule(p, start, items, nil)
+}
+func (a *App) schedule(p Payload, start bool, items []Candidate, imports []string) M {
+	plan := Plan{p.Mode, p.Options, p.MatchAudio}
+	server := a.cfg.URL
 	var limit int64
 	if start {
 		c := a.capabilities()
@@ -174,6 +182,24 @@ func (a *App) plan(p Payload, start bool) M {
 	tx, err := a.db.Begin()
 	check(err, "storage")
 	defer tx.Rollback()
+	if len(imports) > 0 {
+		var enabled bool
+		check(tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM kv WHERE k='config' AND json_extract(v,'$.Settings.GenerateOnCreate')=1 AND json_extract(v,'$.Settings.URL')=?)`, server).Scan(&enabled), "storage")
+		if !enabled {
+			return nil
+		}
+		for _, id := range imports {
+			r, e := tx.Exec("DELETE FROM kv WHERE k=?", "ingest:"+id)
+			check(e, "storage")
+			if n, _ := r.RowsAffected(); n == 0 {
+				return nil
+			}
+		}
+		if len(items) == 0 {
+			check(tx.Commit(), "storage")
+			return nil
+		}
+	}
 	created := now()
 	if start {
 		_, err = tx.Exec("INSERT INTO batches(id,created,plan) VALUES(?,?,?)", p.ID, created, encode(plan))
@@ -229,7 +255,7 @@ func (a *App) plan(p Payload, start bool) M {
 		check(err, "storage")
 	}
 	if start {
-		if count == 0 {
+		if count == 0 && len(imports) == 0 {
 			fail("nothing")
 		}
 		_, err = tx.Exec("DELETE FROM drafts WHERE id=?", p.ID)

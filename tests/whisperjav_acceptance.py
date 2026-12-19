@@ -357,6 +357,31 @@ def run(image):
             assert info['Counts'] == {'ready': 4, 'skipped': 1}, info
             assert len(uploads) == 8 and all(b'fLaC' in u[2] and b'ftyp' not in u[2] for u in uploads[4:])
             print(image, 'bounded batch generation, pause, delivery and resume passed')
+            settings = operation('settings.get')['Settings']
+            assert not settings['GenerateOnCreate']
+            operation('sync.stop')
+            wait_timer(False)
+            settings.update(GenerateOnCreate=True, Defaults={'Format':'srt', 'Language':'japanese'})
+            operation('settings.save', {'Settings':settings})
+            for i in range(2):
+                subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', f'color=s=320x240:d={10+i}',
+                                '-f', 'lavfi', '-i', f'sine=frequency={900+i}:duration=3', '-c:v', 'mpeg4',
+                                '-c:a', 'aac', str(media / f'intake{i}.mp4')], check=True)
+            original = media / 'intake1.ja.srt'
+            original.write_bytes(sample.replace(b'Synthetic', b'Protected'))
+            scan('/config/media')
+            assert not operation('sync.status')['Running'] and len(uploads) == 8
+            operation('sync.start')
+            wait_timer(True)
+            for _ in range(80):
+                if (media / 'intake0.ja.srt').exists():
+                    break
+                time.sleep(.5)
+            assert (media / 'intake0.ja.srt').exists()
+            assert len(uploads)==9 and uploads[-1][0].endswith('/transcribe')
+            assert b'fLaC' in uploads[-1][2] and b'"translation"' not in uploads[-1][2]
+            assert b'Protected' in original.read_bytes()
+            print(image, 'opt-in generation, stopped timer and existing subtitle protection passed')
             print(image, 'audio-only submission, translation, safe recovery and deletion passed')
         finally:
             service.shutdown()

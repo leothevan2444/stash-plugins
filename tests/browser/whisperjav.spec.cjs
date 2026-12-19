@@ -184,7 +184,22 @@ for (const zh of [false,true]) test('WhisperJAV native scene and task controls '
   }
   await manager.getByText(zh?'设置':'Settings',{exact:true}).click();
   await expect(manager.locator('#wj-setting-background')).toContainText(zh?'正常运行':'Running');
-  const hooksRow=manager.locator('#wj-setting-background + .setting');
+  const intake=manager.locator('#wj-ingest-toggle');
+  await expect(intake).not.toBeChecked();
+  if (zh) await intake.press('Space');
+  else {
+    // Bootstrap draws the clickable switch on the label's ::before element.
+    const label = manager.locator('label[for="wj-ingest-toggle"]');
+    await intake.scrollIntoViewIfNeeded();
+    const point = await label.evaluate(node => {
+      const box=node.getBoundingClientRect(), track=getComputedStyle(node,'::before');
+      return [box.left+parseFloat(track.left)+parseFloat(track.width)/2,box.top+parseFloat(track.top)+parseFloat(track.height)/2];
+    });
+    await page.mouse.click(...point);
+  }
+  await expect.poll(()=>settings.GenerateOnCreate).toBe(true);
+  await expect(intake).toBeChecked();
+  const hooksRow=manager.locator('#wj-setting-ingest + .setting');
   await expect(hooksRow).toContainText('Resume background sync');
   await expect(hook).toHaveCount(1);
   await hooksRow.locator('.collapse-button').click();
@@ -206,7 +221,8 @@ for (const zh of [false,true]) test('WhisperJAV native scene and task controls '
   failTest = false;
   await manager.locator('#wj-setting-Format select').selectOption('vtt');
   await expect.poll(() => settings.Defaults.Format).toBe('vtt');
-  await expect(manager.locator('input[type=checkbox]')).toHaveCount(0);
+  await expect(manager.locator('input[type=checkbox]')).toHaveCount(1);
+  await expect(intake).toBeChecked();
   if (!zh) {
     for (const [id,value] of [['url','http://other.test'],['key','synthetic-key']]) {
       await manager.locator('#wj-setting-' + id).getByRole('button',{name:'Edit',exact:true}).click();

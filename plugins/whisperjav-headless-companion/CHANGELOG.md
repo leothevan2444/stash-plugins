@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- Optionally generate original subtitles for newly added scenes through built-in background sync. Disabled by default.
+
 ## 0.4.3
 
 - Preview and complete missing subtitles across the library from either task page.

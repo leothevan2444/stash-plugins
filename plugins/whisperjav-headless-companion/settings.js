@@ -65,6 +65,7 @@
         id: 'wj-setting-background', heading: t('Built-in background sync','内置后台同步服务'),
         subHeading: h(React.Fragment,null,
           h('span',{role:'status',className:s.Healthy?'text-success':s.Enabled?'text-warning':'text-muted'},state),
+          s.ImportProblem && h('div',{className:'text-warning'},t('New scenes are waiting. ','新影片正在等待处理。'),message(s.ImportProblem,t)),
           s.Internal > 0 && ' · ' + last + ' ' + new Date(s.Internal*1000).toLocaleString(),
           h('div',null,t('Sync starts automatically and continues after the browser closes. After a restart, opening Stash or adding a scene can resume it. If you stop it here, it stays off until you start it again.',
             '默认自动启动，关闭浏览器后仍会同步。Stash 重启后，打开网页或新增影片可恢复服务。手动停止后，需在此重新启动。'))),
@@ -153,6 +154,12 @@
       }, h(Button, { disabled: action.busy || !s.URL, onClick: () => action.run(() => checkConnection(true)) },
         t('Test connection','测试连接'))),
       h(SyncStatus,{initial:cfg.Sync}),
+      h(api.components.Setting, {
+        id:'wj-setting-ingest',heading:t('Generate subtitles for newly added scenes','入库时自动生成字幕'),
+        subHeading:t('Background sync uploads audio from the primary video to Headless for missing original subtitles. No translation.','后台同步服务会提取新影片主视频的音频并上传至 Headless，仅生成缺少的原文字幕，不自动翻译。'),
+      }, h(Form.Switch,{id:'wj-ingest-toggle',role:'switch','aria-label':t('Generate subtitles for newly added scenes','入库时自动生成字幕'),
+        checked:!!s.GenerateOnCreate,disabled:action.busy || !s.URL,
+        onChange:e=>save({GenerateOnCreate:e.target.checked})})),
       hooksRow,
       h('fieldset', null, h('legend', { className: 'content h5 mb-0' }, t('Subtitle defaults', '字幕默认设置')),
         h(Options, { caps, value: s.Defaults, change: Defaults => save({ Defaults }), disabled: action.busy || !s.URL })));
