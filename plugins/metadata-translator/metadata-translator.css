@@ -44,10 +44,6 @@
 .mt-preview { overflow-wrap:anywhere; }
 .mt-preview dd { overflow-wrap:anywhere; }
 
-#mt-setting-connection { align-items:flex-start; gap:1rem; }
-#mt-setting-connection > div:first-child { flex:1 1 0; min-width:0; overflow-wrap:anywhere; }
-#mt-setting-connection > div:last-child { flex:0 0 auto; min-width:0; }
-#mt-setting-connection button { white-space:nowrap; }
 
 .mt-job .mt-message { margin:.5rem 0 0; max-width:28rem; white-space:normal; overflow-wrap:anywhere; }
 

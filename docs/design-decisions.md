@@ -22,7 +22,7 @@ Management space is intentionally compact: centered tabs, little top padding, st
 
 The user-facing whole-library action is **Complete library translations… / 补全媒体库译文…**, with **Start translation / 开始翻译** on confirmation. Its dialog shows target language, content, library size and scenes needing translation. **No missing translations to complete. / 没有需要补充的译文。** covers empty/unneeded scopes without incorrectly claiming that every field already has a translation. Cache counts, worker phases and other internals belong in developer diagnostics, not the normal confirmation flow.
 
-Use success Toasts for completed one-off actions. Keep errors where they are actionable: inside an open dialog, beside the affected task/row or in the existing connection-result area. Avoid persistent cross-tab error banners and noisy notifications for background reads. Feedback lifetimes and focus/hover pauses are deliberate behavior, not decoration.
+Use native Toasts for completed one-off actions and connection test results, including actionable diagnostics on failure. Keep validation and list errors beside their controls. Avoid persistent cross-tab error banners and noisy notifications for background reads.
 
 The parameter editor evolved into a recursive root-object tree/table with a synchronized read-only JSON pane. The preview must show the actual draft, including invalid intermediate edits, rather than silently normalizing it to valid JSON. Preserve numeric precision, report validation with native feedback, bound editor height and confirm before discarding real edits. Do not reintroduce a flat key/value-only editor or raw editable JSON as the sole interaction.
 

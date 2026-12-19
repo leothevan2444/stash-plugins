@@ -507,7 +507,7 @@ test('management content uses a compact scroll area without moving the navigatio
 });
 
 
-test('connection test uses an initially empty status area without adding result rows', async ({ page }) => {
+test('connection test shows native notifications without adding result rows', async ({ page }) => {
   const options = { deferConnection: true };
   const { state } = await translator(page, options);
   await page.goto('/settings?tab=plugins#metadata-translator');
@@ -516,24 +516,22 @@ test('connection test uses an initially empty status area without adding result 
   const row = manager.locator('#mt-setting-connection');
   await row.scrollIntoViewIfNeeded();
   const beforeRows = await manager.locator('.mt-settings .setting').count();
-  await expect(row.locator('[role="status"][aria-live="polite"]')).toBeEmpty();
+  const toast = page.locator('.toast-container:not(.hidden)');
   await row.getByRole('button', { name: 'Test connection', exact: true }).click();
   try {
-    await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveText('Testing connection…');
+    await expect(row.getByRole('button')).toBeDisabled();
     await expect.poll(() => typeof state.releaseConnection).toBe('function');
     state.releaseConnection();
-    await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveText('Connection test passed.');
+    await expect(toast).toContainText('Connection test passed.');
     expect(await manager.locator('.mt-settings .setting').count()).toBe(beforeRows);
     await expect(manager.locator('.mt-settings .mt-message')).toHaveCount(0);
     options.deferConnection = false; options.failConnection = true;
     await row.getByRole('button', { name: 'Test connection', exact: true }).click();
-    await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveText('Translation service returned HTTP 401.');
-    await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveClass(/text-danger/);
+    await expect(toast).toContainText('HTTP 401');
     await expect(manager.locator('.mt-settings .mt-message')).toHaveCount(0);
     expect(await manager.locator('.mt-settings .setting').count()).toBe(beforeRows);
     const language = manager.getByRole('combobox', { name: 'Translation language', exact: true });
     await language.selectOption('ja-JP'); await expect(language).toBeEnabled();
-    await expect(row.locator('[role="status"][aria-live="polite"]')).toBeEmpty();
   } finally { state.releaseConnection?.(); }
 });
 
@@ -578,7 +576,7 @@ for (const scenario of ['failure', 'empty']) {
 }
 
 
-test('connection diagnostics show model troubleshooting in the existing status area', async ({ page }) => {
+test('connection diagnostics show model troubleshooting in a native notification', async ({ page }) => {
   const message = 'Translation service returned HTTP 404. The service reports an unavailable or inaccessible model. Check the model identifier and model access permissions, or select another model.';
   await translator(page, { failConnection: true, connectionError: message });
   await page.goto('/settings?tab=plugins#metadata-translator');
@@ -587,77 +585,9 @@ test('connection diagnostics show model troubleshooting in the existing status a
   const count = await manager.locator('.mt-settings .setting').count();
   const row = manager.locator('#mt-setting-connection');
   await row.getByRole('button', { name: 'Test connection', exact: true }).click();
-  await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveText(message);
-  await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveClass(/text-danger/);
+  await expect(page.locator('.toast-container:not(.hidden)')).toContainText(message);
   expect(await manager.locator('.mt-settings .setting').count()).toBe(count);
   await expect(row.getByRole('button', { name: 'Test connection', exact: true })).toBeEnabled();
-});
-
-for (const failed of [false, true]) {
-  test(`connection ${failed ? 'failure' : 'success'} expires with hover and keyboard focus pauses`, async ({ page }) => {
-    await translator(page, { failConnection: failed });
-    await page.goto('/settings?tab=plugins#metadata-translator');
-    await page.locator('.mt-page').getByRole('tab', { name: 'Settings', exact: true }).click();
-    const row = page.locator('#mt-setting-connection'), status = row.locator('[role="status"][aria-live="polite"]'), button = row.getByRole('button', { name: 'Test connection', exact: true });
-    await expect(button).toBeEnabled();
-    await page.clock.install();
-    await button.click();
-    const result = failed ? 'Translation service returned HTTP 401.' : 'Connection test passed.';
-    await expect(status).toHaveText(result);
-    await expect(button).toBeEnabled();
-    await button.evaluate(node => node.blur()); await page.mouse.move(0, 0);
-    const duration = failed ? 20000 : 5000;
-    await page.clock.fastForward(duration - 1000);
-    await expect(status).toHaveText(result);
-    await status.hover();
-    await page.clock.fastForward(duration + 1000);
-    await expect(status).toHaveText(result);
-    await button.focus(); await page.mouse.move(0, 0);
-    await page.clock.fastForward(duration + 1000);
-    await expect(status).toHaveText(result);
-    await button.evaluate(node => node.blur());
-    await page.clock.fastForward(1500);
-    await expect(status).toBeEmpty();
-  });
-}
-
-for (const width of [1280, 390]) {
-  test(`long connection hints wrap without moving the button at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await translator(page, { failConnection: true, connectionError: 'Translation service returned HTTP 404. Check model access and API configuration. ' + 'A'.repeat(400) });
-    await page.goto('/settings?tab=plugins#metadata-translator');
-    await page.locator('.mt-page').getByRole('tab', { name: 'Settings', exact: true }).click();
-    const row = page.locator('#mt-setting-connection'), button = row.getByRole('button', { name: 'Test connection', exact: true });
-    await row.scrollIntoViewIfNeeded();
-    const before = await button.boundingBox(), rowBefore = await row.boundingBox();
-    await button.click();
-    await expect(row.locator('[role="status"][aria-live="polite"]')).toContainText('HTTP 404');
-    const after = await button.boundingBox(), rowAfter = await row.boundingBox();
-    expect(Math.abs(after.x - before.x)).toBeLessThan(2);
-    expect(Math.abs((after.y - rowAfter.y) - (before.y - rowBefore.y))).toBeLessThan(2);
-    expect(Math.abs(after.height - before.height)).toBeLessThan(2);
-    expect(await row.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-    expect(rowAfter.height).toBeGreaterThan(rowBefore.height);
-  });
-}
-
-test('a new connection test cancels the previous result expiry', async ({ page }) => {
-  const options = {};
-  await translator(page, options);
-  await page.goto('/settings?tab=plugins#metadata-translator');
-  await page.locator('.mt-page').getByRole('tab', { name: 'Settings', exact: true }).click();
-  const row = page.locator('#mt-setting-connection'), button = row.getByRole('button', { name: 'Test connection', exact: true });
-  await page.clock.install();
-  await button.click(); await expect(row.locator('[role="status"][aria-live="polite"]')).toHaveText('Connection test passed.');
-  await expect(button).toBeEnabled(); await button.evaluate(node => node.blur()); await page.mouse.move(0, 0);
-  await page.clock.fastForward(4000);
-  options.failConnection = true;
-  await button.click(); await expect(row.locator('[role="status"][aria-live="polite"]')).toContainText('HTTP 401');
-  await expect(button).toBeEnabled(); await button.evaluate(node => node.blur()); await page.mouse.move(0, 0);
-  await page.clock.fastForward(2000);
-  await expect(row.locator('[role="status"][aria-live="polite"]')).toContainText('HTTP 401');
-  await page.clock.fastForward(19000);
-  await expect(row.locator('[role="status"][aria-live="polite"]')).toBeEmpty();
 });
 
 

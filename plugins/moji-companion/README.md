@@ -16,7 +16,7 @@ UI-only Stash plugin that brings Moji performer subscription status, quick subsc
 3. If Moji login is enabled, set **API key** (sent via the `ApiKey` header, never in URL query strings).
 4. If Stash and Moji use different addresses, add the Stash origin shown in **Cross-origin access** to Moji **Settings → System → Access & Auth**.
 5. If Stash is served over HTTPS, Moji must also be served over HTTPS (browsers block HTTPS-to-HTTP mixed content).
-6. Use **Test connection** to verify reachability, CORS, authentication, and Moji version compatibility.
+6. Use **Test connection** to verify reachability, CORS, authentication, and Moji version compatibility. Stash displays the result in a native notification.
 
 `moji-companion.yml` declares `ui.csp.connect-src` (`http:`, `https:`) so Stash allows direct browser requests to the configured Moji URL.
 

@@ -151,27 +151,10 @@
   }
   function Settings({ active = true }) {
     const t = useText(), action = useAction();
-    const [config, setConfig] = React.useState(null), [hasKey, setHasKey] = React.useState(false), [connection, setConnection] = React.useState(null);
+    const [config, setConfig] = React.useState(null), [hasKey, setHasKey] = React.useState(false), [testing, setTesting] = React.useState(false);
     const [editing, setEditing] = React.useState(false), [syncError, setSyncError] = React.useState('');
-    const testing = connection?.state === 'testing';
-    const [resultHovered, setResultHovered] = React.useState(false), [testFocused, setTestFocused] = React.useState(false);
-    const expiry = React.useRef({ result: null, remaining: 0 }), testButton = React.useRef(null);
-    // Disabling a focused button can remove DOM focus without a React blur event.
-    React.useLayoutEffect(() => { setTestFocused(testButton.current === document.activeElement); }, [action.busy, connection]);
-    const expiryPaused = active && (resultHovered || testFocused);
-    React.useEffect(() => {
-      if (expiry.current.result !== connection) {
-        expiry.current = { result: connection, remaining: connection?.state === 'passed' ? 5000 : 20000 };
-      }
-      if (!connection || connection.state === 'testing' || expiryPaused) return;
-      const countdown = expiry.current, started = Date.now();
-      const timer = setTimeout(() => setConnection(current => current === connection ? null : current), countdown.remaining);
-      return () => {
-        clearTimeout(timer);
-        countdown.remaining = Math.max(0, countdown.remaining - (Date.now() - started));
-      };
-    }, [connection, expiryPaused]);
-    React.useEffect(() => { if (!active) { setResultHovered(false); setTestFocused(false); setSyncError(''); action.clear(); } }, [active]);
+    const toast = api.hooks.useToast();
+    React.useEffect(() => { if (!active) { setSyncError(''); action.clear(); } }, [active]);
     const current = React.useRef(null), focusField = React.useRef(null);
     React.useEffect(() => {
       if (action.busy || !focusField.current) return;
@@ -182,15 +165,12 @@
       active: active || !config, blocked: editing || action.busy, scope: 'settings', listen: false,
       load: () => rpc('settings.get'),
       apply: result => {
-        const changed = JSON.stringify(current.current) !== JSON.stringify(result.config) || hasKey !== result.key_configured;
         current.current = result.config; setConfig(result.config); setHasKey(result.key_configured); store.configure(result.config); setSyncError('');
-        if (changed) setConnection(null);
       },
       onError: error => setSyncError(error.message),
     });
     async function commit(patch, key) {
       const previous = current.current, next = { ...previous, ...patch };
-      setConnection(null);
       current.current = next; setConfig(next);
       try {
         const payload = { config: next }; if (key !== undefined) payload.api_key = key;
@@ -248,11 +228,12 @@
             renderField: (draft, setDraft) => h(EditGuard, { onChange: setEditing }, h(Form.Control, { type: 'password', className: 'text-input', 'aria-label': t('Replace API key (blank removes it)', '替换 API Key（留空可删除）'), value: draft, autoComplete: 'new-password', onChange: event => setDraft(event.target.value) })),
           }),
           h(ParameterSetting, { onEditing: setEditing, value: config.request_parameters, disabled: action.busy, onChange: (value, onError) => { focusField.current = 'request_parameters'; return update('request_parameters', value, onError); } }),
-          h(api.components.Setting, { id: 'mt-setting-connection', heading: t('Connection test', '连接测试'), subHeading: h('span', { role: 'status', 'aria-live': 'polite', onMouseEnter: () => setResultHovered(true), onMouseLeave: () => setResultHovered(false), className: connection?.state === 'failed' ? 'text-danger' : connection?.state === 'passed' ? 'text-success' : undefined }, connection?.message || '') },
-            h(Busy, { buttonRef: testButton, size: null, busy: testing, disabled: action.busy, variant: 'primary', onFocus: () => setTestFocused(true), onBlur: () => setTestFocused(false), onClick: () => action.run(async () => {
-              setConnection({ state: 'testing', message: t('Testing connection…', '正在测试连接…') });
-              try { await rpc('settings.test'); setConnection({ state: 'passed', message: t('Connection test passed.', '连接测试通过。') }); }
-              catch (error) { setConnection({ state: 'failed', message: error.message }); }
+          h(api.components.Setting, { id: 'mt-setting-connection', heading: t('Connection test', '连接测试') },
+            h(Busy, { size: null, busy: testing, disabled: action.busy, variant: 'primary', onClick: () => action.run(async () => {
+              setTesting(true);
+              try { await rpc('settings.test'); toast.success(t('Connection test passed.', '连接测试通过。')); }
+              catch (error) { toast.error(error); }
+              finally { setTesting(false); }
             }) }, t('Test connection', '测试连接')))),
         group(t('Execution', '执行参数'),
           row('timeout', t('Timeout (seconds)', '超时（秒）'), t('Maximum duration of each model request (5–300 seconds).', '单次模型请求的最长等待时间（5–300 秒）。'), { min: 5, max: 300, step: 1 }),

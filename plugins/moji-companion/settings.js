@@ -16,39 +16,6 @@
     return (en, zh) => helpers.pickText(intl.locale, en, zh);
   }
 
-  function ConnectionNotice({ result, onDismiss, t, hovered, focused, onHoverChange }) {
-    const closeRef = React.useRef(onDismiss);
-    const countdownRef = React.useRef(null);
-    closeRef.current = onDismiss;
-
-    React.useEffect(() => {
-      if (countdownRef.current?.result !== result) {
-        countdownRef.current = {
-          result,
-          remaining: result?.state === 'passed' ? 5000 : 20000,
-        };
-      }
-      if (!result || result.state === 'testing' || hovered || focused) return;
-      const current = countdownRef.current;
-      const started = Date.now();
-      const timer = setTimeout(() => closeRef.current?.(), current.remaining);
-      return () => {
-        clearTimeout(timer);
-        current.remaining = Math.max(0, current.remaining - (Date.now() - started));
-      };
-    }, [result, hovered, focused]);
-
-    if (!result) return null;
-    const cls = result.state === 'failed' ? 'text-danger' : result.state === 'passed' ? 'text-success' : 'text-muted';
-    return h('span', {
-      role: 'status',
-      'aria-live': 'polite',
-      className: `mc-connection-status ${cls}`,
-      onMouseEnter: () => onHoverChange(true),
-      onMouseLeave: () => onHoverChange(false),
-    }, result.message);
-  }
-
   function SettingsPanel() {
     useRevision();
     const t = useText();
@@ -57,10 +24,8 @@
     const [busy, setBusy] = React.useState(false);
     const [saved, setSaved] = React.useState(false);
     const [errorMessage, setErrorMessage] = React.useState('');
-    const [connection, setConnection] = React.useState(null);
-    const [hovered, setHovered] = React.useState(false);
-    const [testFocused, setTestFocused] = React.useState(false);
-    const testButtonRef = React.useRef(null);
+    const toast = api.hooks.useToast();
+    const [testing, setTesting] = React.useState(false);
     const currentOrigin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
 
     React.useEffect(() => {
@@ -71,13 +36,8 @@
       }
     }, [settingsHook?.plugins?.['moji-companion']]);
 
-    React.useLayoutEffect(() => {
-      setTestFocused(testButtonRef.current === document.activeElement);
-    }, [busy, connection]);
-
     const config = store.state.config;
     const hasKey = Boolean(config.api_key);
-    const testing = connection?.state === 'testing';
     const isMixedContent = typeof window !== 'undefined'
       && window.location?.protocol === 'https:'
       && config.moji_url.startsWith('http://');
@@ -86,7 +46,6 @@
       setBusy(true);
       setErrorMessage('');
       setSaved(false);
-      setConnection(null);
       try {
         await store.saveConfig(patch);
         await settingsHook?.refetch?.();
@@ -101,20 +60,15 @@
     async function handleTestConnection() {
       setBusy(true);
       setErrorMessage('');
-      setConnection({ state: 'testing', message: t('Testing Moji connection…', '正在测试 Moji 连接…') });
+      setTesting(true);
       try {
         const result = await store.testConnection();
         const version = result?.version ? ` (${result.version})` : '';
-        setConnection({
-          state: 'passed',
-          message: t(`Connection test passed${version}.`, `连接测试通过${version}。`),
-        });
+        toast.success(t(`Connection test passed${version}.`, `连接测试通过${version}。`));
       } catch (error) {
-        setConnection({
-          state: 'failed',
-          message: helpers.describeError(intl.locale, error, { origin: currentOrigin }),
-        });
+        toast.error(new Error(helpers.describeError(intl.locale, error, { origin: currentOrigin })));
       } finally {
+        setTesting(false);
         setBusy(false);
       }
     }
@@ -183,22 +137,11 @@
       h(api.components.Setting, {
         id: 'mc-setting-connection',
         heading: t('Connection test', '连接测试'),
-        subHeading: h(ConnectionNotice, {
-          result: connection,
-          onDismiss: () => setConnection(null),
-          t,
-          hovered,
-          focused: testFocused,
-          onHoverChange: setHovered,
-        }),
       },
       h(Button, {
-        ref: testButtonRef,
         type: 'button',
         variant: 'primary',
         disabled: busy || !config.moji_url,
-        onFocus: () => setTestFocused(true),
-        onBlur: () => setTestFocused(false),
         onClick: () => { void handleTestConnection(); },
       },
       testing ? h('span', { className: 'spinner-border spinner-border-sm mr-2', role: 'status', 'aria-label': 'Loading' }) : null,

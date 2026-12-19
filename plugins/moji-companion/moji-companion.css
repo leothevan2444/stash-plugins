@@ -108,13 +108,6 @@
   user-select: all;
 }
 
-.mc-connection-status {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem;
-}
-
 /* PerformerCard integration */
 .mc-card-title-row {
   display: flex;
