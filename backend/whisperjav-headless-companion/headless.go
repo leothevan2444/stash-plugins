@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 var identifier = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
@@ -93,6 +94,22 @@ func (a *App) capabilities() Capabilities {
 	}
 	return c
 }
+
+// Never expose a local path or allow a studio code to add multipart headers.
+func uploadBase(code, scene string) string {
+	base := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || strings.ContainsRune(`/\:*?"<>|`, r) {
+			return '_'
+		}
+		return r
+	}, code)
+	base = strings.Trim(strings.TrimSpace(base), ". ")
+	if strings.Trim(base, "_ ") == "" {
+		return "scene-" + scene
+	}
+	return base
+}
+
 func (j *Job) params() M {
 	o := j.Options
 	tr := M{}
@@ -104,6 +121,9 @@ func (j *Job) params() M {
 		}
 	}
 	data := M{"output": output, "client_id": j.ID}
+	if len(j.Tags) > 0 {
+		data["tags"] = j.Tags
+	}
 	if j.Mode == "translate" {
 		data["translation"] = tr
 		if o.Language != "" {
@@ -141,7 +161,12 @@ func (a *App) upload(j *Job, path string) string {
 		ext = j.Source.Format
 		route = "translate"
 	}
-	_, e = w.CreateFormFile("file", "input."+ext)
+	base := j.UploadBase
+	if base == "" {
+		// A pre-upgrade transfer may have reached Headless before the response was lost.
+		base = "input"
+	}
+	_, e = w.CreateFormFile("file", base+"."+ext)
 	check(e, "input")
 	n := form.Len()
 	check(w.Close(), "input")

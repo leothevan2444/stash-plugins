@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -222,5 +223,54 @@ func TestSceneHistoryAcrossPages(t *testing.T) {
 	}
 	if rows := second["Items"].([]Job); len(rows) != 1 || rows[0].ID != "done" {
 		t.Fatal("expected the oldest record on the second page")
+	}
+}
+
+func TestUploadMetadata(t *testing.T) {
+	for code, want := range map[string]string{
+		" DEMO-123 ": "DEMO-123", "": "scene-42", "  ": "scene-42", "..": "scene-42",
+		"試験-123": "試験-123", "A/B\\C": "A_B_C", "A\r\nB": "A__B",
+	} {
+		if got := uploadBase(code, "42"); got != want {
+			t.Errorf("uploadBase(%q) = %q, want %q", code, got, want)
+		}
+	}
+	a := testApp(t)
+	path := filepath.Join(a.dir, "private-name.vtt")
+	check(os.WriteFile(path, []byte("WEBVTT\n"), 0600), "storage")
+	for _, legacy := range []bool{false, true} {
+		j := Job{ID: "job-42", Mode: "translate", Source: Caption{Format: "vtt"}, Limit: 512, Status: "uploading"}
+		want := "input.vtt"
+		if !legacy {
+			j.UploadBase, j.Tags = "DEMO-123", []string{"Stash"}
+			want = "DEMO-123.vtt"
+		}
+		restored := decode(encode(j))
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			f, info, err := r.FormFile("file")
+			if err != nil {
+				t.Error(err)
+			} else {
+				f.Close()
+				if info.Filename != want {
+					t.Errorf("got %q, expected %q", info.Filename, want)
+				}
+			}
+			var request M
+			if err := json.Unmarshal([]byte(r.FormValue("request")), &request); err != nil {
+				t.Error(err)
+			}
+			tags, present := request["tags"]
+			if present == legacy || present && encode(tags) != `["Stash"]` {
+				t.Errorf("unexpected tags on restored upload: %v", tags)
+			}
+			if request["client_id"] != j.ID || r.Header.Get("Idempotency-Key") != j.ID {
+				t.Error("retry changed task identity")
+			}
+			fmt.Fprint(w, `{"id":"remote"}`)
+		}))
+		a.cfg.URL = server.URL
+		a.upload(&restored, path)
+		server.Close()
 	}
 }

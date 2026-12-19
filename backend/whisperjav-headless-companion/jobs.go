@@ -14,6 +14,8 @@ import (
 
 type Job struct {
 	ID, Scene, File, Code, Label, Stamp, Server, Mode string
+	UploadBase                                        string
+	Tags                                              []string
 	Options                                           Options
 	Source                                            Caption
 	Track                                             int
@@ -232,6 +234,10 @@ func (a *App) advance(j *Job) {
 			if a.media(j.Scene, j.File, false).Stamp != j.Stamp {
 				fail("changed")
 			}
+			// Freeze the multipart metadata before the first attempt. Explicit tags
+			// participate in Headless request identity, including after a restart.
+			j.UploadBase = uploadBase(j.Code, j.Scene)
+			j.Tags = []string{"Stash"}
 			j.Status = "uploading"
 			a.save(*j, now()+90)
 		}

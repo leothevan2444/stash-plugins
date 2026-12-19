@@ -5,11 +5,11 @@ Generate or translate subtitles for one scene from the **Subtitles** tab on a St
 ## Setup
 
 1. Install the plugin and refresh Stash. The package includes a Linux amd64/arm64 backend. Use Stash v0.31.1 or v0.32.0 with FFmpeg and FFprobe available to Stash.
-2. Open **Settings → Plugins → WhisperJAV Headless Companion → Settings**. Set the Headless base URL without `/api/v1`. It must be reachable **from Stash**. For containers on a common network, use the Headless service name and internal port. Loopback in a Stash container refers to that container.
+2. Open **Settings → Plugins → WhisperJAV Headless Companion → Settings**. Use WhisperJAV Headless v0.7.0 or a compatible service that accepts task tags. Set the Headless base URL without `/api/v1`. It must be reachable **from Stash**. For containers on a common network, use the Headless service name and internal port. Loopback in a Stash container refers to that container.
 3. Enter the optional Headless API key and choose **Test connection**. The notification shows the file size limit for each upload and the number of translation providers advertised by Headless. It does not test those providers. Confirm address and key edits in their dialogs. Default selections save immediately. Changing the service address clears the old key. Select defaults from the capabilities offered by the service. Empty optional fields use Headless defaults.
 4. Give Stash write access to the intended video directory for automatic saving. The plugin creates and removes an empty temporary file beside the video before submitting a task. If creation fails, submission stops before audio extraction or upload. Keep the Stash configuration directory persistent and allow temporary space for one extracted audio file. Background sync is enabled by default.
 
-Use a trusted Headless endpoint and a private network or HTTPS. Stash sends audio or subtitle text to Headless. Translation can send subtitle text to its configured provider. Headless manages model availability, remote file retention and provider credentials.
+Use a trusted Headless endpoint and a private network or HTTPS. Stash sends audio or subtitle text to Headless. New uploads include the fixed source tag `Stash` and use the studio code as the filename stem, falling back to `scene-<Stash scene ID>`. For example, `DEMO-123.flac` or `scene-42.vtt`. The plugin does not send the scene title, library tags or original file path in upload metadata. The local sidecar still uses the video basename. Translation can send subtitle text to its configured provider. Headless manages model availability, remote file retention and provider credentials.
 
 ## Scene workflow
 

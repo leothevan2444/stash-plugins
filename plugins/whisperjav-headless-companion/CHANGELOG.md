@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Send the Stash source tag with new Headless uploads. Use WhisperJAV Headless v0.7.0 or a compatible service with task tags.
+- Name uploaded audio and subtitles after the studio code or Stash scene ID. Keep local sidecar names unchanged.
+- Preserve the original request metadata when retrying an interrupted upload.
+
 ## 0.2.0
 
 - Enable built-in background sync by default, respect manual stops and recover on UI activity or scene creation. Remove the standalone scheduler.

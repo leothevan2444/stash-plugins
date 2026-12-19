@@ -104,7 +104,8 @@
         }),
         h(w.Options, { value: draft, change: value => setForm({ ...form, draft: value }), caps, mode }),
         h('p', { className: 'text-muted' }, source ? t('Only the selected subtitle is uploaded.', '仅上传选中的字幕。') :
-          t('Only extracted audio is uploaded. Existing subtitles are kept until you confirm replacement.', '仅上传提取的音频。已有字幕将在确认替换前保留。')),
+          t('Only extracted audio is uploaded. Existing subtitles are kept until you confirm replacement.', '仅上传提取的音频。已有字幕将在确认替换前保留。'),
+          t(' Headless receives the Stash tag and a filename based on the studio code or scene ID.', '上传文件以工作室代码或影片 ID 命名，任务附带 Stash 标签。')),
         mode !== 'generate' && h('p', null, t('Headless sends subtitle text to the selected translation service.', 'Headless 会将字幕文本发送给所选翻译服务。')),
         missingProvider && h('p', { className: 'text-warning' }, message('translation', t))),
       h(React.Fragment, null,

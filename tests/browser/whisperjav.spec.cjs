@@ -79,7 +79,10 @@ for (const zh of [false,true]) test('WhisperJAV native scene and task controls '
   await generate.click();
   await expect(modal).toBeVisible();
   const translate = modal.getByRole('checkbox');
+  const uploadNote = zh ? '上传文件以工作室代码或影片 ID 命名，任务附带 Stash 标签。' :
+    'Headless receives the Stash tag and a filename based on the studio code or scene ID.';
   await expect(translate).toBeChecked();
+  await expect(modal).toContainText(uploadNote);
   await translate.uncheck();
   await expect(modal.getByLabel(zh?'目标语言':'Target language')).toHaveCount(0);
   await modal.getByRole('button',{name:zh?'取消':'Cancel',exact:true}).click();
@@ -118,6 +121,7 @@ for (const zh of [false,true]) test('WhisperJAV native scene and task controls '
   }
   await panel.getByRole('button',{name:zh?'翻译':'Translate',exact:true}).click();
   await expect(modal.locator('select').first()).toHaveValue('japanese');
+  await expect(modal).toContainText(uploadNote);
   await modal.getByRole('button',{name:zh?'提交':'Submit'}).click();
   await expect(modal).toContainText(zh ? '视频目录写入权限检查未通过，任务未提交' : 'The video directory failed the write permission check. No task was submitted.');
   await modal.getByRole('button',{name:zh?'提交':'Submit'}).click();

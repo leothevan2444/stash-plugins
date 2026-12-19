@@ -244,6 +244,10 @@ def run(image):
             assert artifact['State'] == 'synced', artifact
             assert sub.read_bytes() == sample
             assert uploads[0][1] == job['ID'] and b'fLaC' in uploads[0][2] and b'ftyp' not in uploads[0][2]
+            assert b'"tags":["Stash"]' in uploads[0][2]
+            assert f'filename="scene-{item["id"]}.flac"'.encode() in uploads[0][2]
+            gql('mutation($input:SceneUpdateInput!){sceneUpdate(input:$input){id}}',
+                {'input': {'id': item['id'], 'code': 'DEMO-123'}})
             source = operation('scene', payload)['Subs'][0]
             assert source['Origin'] == 'original'
             payload.update(Mode='translate', Source=source['Name'], Hash=source['Hash'])
@@ -253,6 +257,7 @@ def run(image):
             artifact = finish()
             assert artifact['State'] == 'conflict' and b'Existing' in target.read_bytes(), artifact
             assert uploads[1][0].endswith('/translate') and sample in uploads[1][2]
+            assert b'filename="DEMO-123.srt"' in uploads[1][2] and b'"tags":["Stash"]' in uploads[1][2]
             expired.set()
             target.unlink()
             operation('resync', {'ID': operation('jobs')['Items'][0]['ID'], 'Source': artifact['ID']})
@@ -268,6 +273,7 @@ def run(image):
             assert sub.exists() and (media / 'sample.fr.srt').exists()
             assert b'"enabled":true' in uploads[2][2]
             assert operation('jobs', {'Scene': item['id']})['Completed']
+            assert b'filename="DEMO-123.flac"' in uploads[2][2] and b'"tags":["Stash"]' in uploads[2][2]
             operation('clear', {'Confirm': True})
             assert not operation('jobs', {'Scene': item['id']})['Completed']
             assert operation('jobs')['Total'] == 0
