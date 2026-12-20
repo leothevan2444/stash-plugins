@@ -48,6 +48,7 @@ func (a *App) runExtraction(cmd *exec.Cmd, j *Job, duration float64) error {
 		}
 		if p := outputPercent(line, duration); p != nil && (j.ExtractPercent == nil || *p > *j.ExtractPercent) {
 			j.ExtractPercent = p
+			a.queue.update(j.ID, *p*extractionWeight/100)
 		}
 		if time.Since(last) < time.Second {
 			continue
@@ -66,5 +67,6 @@ func (a *App) runExtraction(cmd *exec.Cmd, j *Job, duration float64) error {
 	}
 	done := 100
 	j.ExtractPercent = &done
+	a.queue.update(j.ID, extractionWeight)
 	return nil
 }

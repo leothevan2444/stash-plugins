@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def run(image):
     uploads = []
+    release_upload = threading.Event()
     ready = threading.Event()
     expired = threading.Event()
     streaming = threading.Event()
@@ -39,6 +40,8 @@ def run(image):
         def do_POST(self):
             body = self.rfile.read(int(self.headers['Content-Length']))
             uploads.append((self.path, self.headers.get('Idempotency-Key'), body))
+            if len(uploads) == 1:
+                release_upload.wait(15)
             self.send({'id': str(len(uploads))})
 
         def do_GET(self):
@@ -231,6 +234,18 @@ def run(image):
                 finally:
                     media.chmod(original_mode)
             job = operation('submit', payload)
+            # Inspect the native queue before Headless acknowledges the upload.
+            try:
+                for _ in range(100):
+                    queue = gql('{jobQueue{status description progress}}')['jobQueue']
+                    if uploads and any('WhisperJAV' in j['description'] and j['status'] == 'RUNNING'
+                                       and .90 <= (j['progress'] or 0) < 1 for j in queue):
+                        break
+                    time.sleep(.1)
+                else:
+                    raise AssertionError(('no native upload progress', queue))
+            finally:
+                release_upload.set()
             assert operation('submit', payload)['ID'] == job['ID']
             for _ in range(100):
                 if operation('jobs')['Items'][0]['Status'] == 'running':

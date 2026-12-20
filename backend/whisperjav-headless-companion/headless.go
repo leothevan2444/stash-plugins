@@ -172,7 +172,8 @@ func (a *App) upload(j *Job, path string) string {
 	check(e, "input")
 	n := form.Len()
 	check(w.Close(), "input")
-	body := io.MultiReader(bytes.NewReader(form.Bytes()[:n]), f, bytes.NewReader(form.Bytes()[n:]))
+	input := a.queue.uploadReader(j.ID, f, info.Size())
+	body := io.MultiReader(bytes.NewReader(form.Bytes()[:n]), input, bytes.NewReader(form.Bytes()[n:]))
 	raw := a.request("POST", "/api/v1/"+route, body, w.FormDataContentType(), j.ID, info.Size()+int64(form.Len()), 4<<20)
 	var out Remote
 	check(json.Unmarshal(raw, &out), "response")

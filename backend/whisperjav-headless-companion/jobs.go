@@ -185,6 +185,7 @@ func (a *App) worker() any {
 	for _, item := range work {
 		chain = chain || item.job.Batch != ""
 	}
+	a.queue = newQueueProgress(work, os.Stderr)
 	return a.runWork(work)
 }
 

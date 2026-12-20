@@ -46,8 +46,13 @@ func (a *App) runWork(work []workItem) bool {
 	if len(work) == 0 {
 		return false
 	}
+	run := func(item workItem) bool {
+		worked := a.process(item.job.ID, item.plan, false)
+		a.queue.update(item.job.ID, 100)
+		return worked
+	}
 	if len(work) == 1 {
-		return a.process(work[0].job.ID, work[0].plan, false)
+		return run(work[0])
 	}
 	// Job failures are recorded by process. Propagate unexpected storage errors
 	// to the native caller only after all siblings have released their resources.
@@ -55,7 +60,7 @@ func (a *App) runWork(work []workItem) bool {
 	for _, item := range work {
 		go func() {
 			defer func() { done <- recover() }()
-			a.process(item.job.ID, item.plan, false)
+			run(item)
 		}()
 	}
 	var first any

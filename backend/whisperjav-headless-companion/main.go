@@ -61,6 +61,7 @@ type App struct {
 	feed           *subscription
 	wake           chan struct{}
 	delivery       sync.Mutex
+	queue          *queueProgress
 	db             *sql.DB
 	dir, base, key string
 	cookie         *http.Cookie

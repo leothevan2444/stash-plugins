@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- Show aggregate extraction and upload progress for each worker in the native Stash queue.
+
 ## 0.7.0
 
 - Subscribe to Headless v0.13.0 task events automatically, with cursor recovery, periodic reconciliation and polling fallback.
