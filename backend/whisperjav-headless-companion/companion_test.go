@@ -300,7 +300,7 @@ func TestProgressNeverQueuesNativeTasks(t *testing.T) {
 	defer server.Close()
 	a.base = server.URL
 	a.cfg.URL = server.URL
-	for i := 0; i < batchWindow; i++ {
+	for i := 0; i < reconciliationPageSize; i++ {
 		id := fmt.Sprint(i)
 		j := Job{ID: id, File: id, Server: server.URL, RemoteID: id, Status: "queued", Active: true}
 		a.exec("INSERT INTO jobs(id,file,body,due) VALUES(?,?,?,0)", id, id, encode(j))
@@ -312,7 +312,7 @@ func TestProgressNeverQueuesNativeTasks(t *testing.T) {
 			t.Fatal("background check failed")
 		}
 		a.handle(Request{Operation: "sync"})
-		if len(checks) != batchWindow || len(queue) != 0 {
+		if len(checks) != reconciliationPageSize || len(queue) != 0 {
 			t.Fatalf("checks %d, native tasks %d", len(checks), len(queue))
 		}
 		for len(checks) > 0 {
@@ -326,7 +326,7 @@ func TestProgressNeverQueuesNativeTasks(t *testing.T) {
 	}
 	a.exec("UPDATE jobs SET due=0")
 	a.handle(Request{Operation: "sync"})
-	if len(checks) != batchWindow || len(queue) != 0 {
+	if len(checks) != reconciliationPageSize || len(queue) != 0 {
 		t.Fatal("manual sync created a task or skipped progress")
 	}
 	j := Job{ID: "new", File: "new", Status: "pending", Active: true}

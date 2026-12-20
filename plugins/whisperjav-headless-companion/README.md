@@ -44,7 +44,7 @@ Estimates use the Stash index and active jobs. Rescan externally added or remove
 
 A full progress bar means the worker has finished its local attempts. Check the plugin task list for individual results, retries, remote transcription, translation and subtitle delivery.
 
-The local queue persists in the plugin database. Across all batches, the active scene limit is three or the extraction setting, whichever is higher, including remote processing and delivery. Workers yield to Stash between groups. Files upload one at a time. Subtitle-only translations skip extraction. Headless controls actual model concurrency. No extra scheduler is required.
+The local queue persists in the plugin database. The next group can start as soon as the current worker finishes its uploads, even while previous videos are queued, transcribing, translating or awaiting delivery. Headless controls its own queue. A large batch can therefore use substantial storage on Headless. Pause the batch to stop new admissions. Temporary service failures delay new admissions during retry backoff. Workers yield to Stash between groups. Files upload one at a time. Subtitle-only translations skip extraction. Headless controls actual model concurrency. No extra scheduler is required.
 
 ## Scene workflow
 

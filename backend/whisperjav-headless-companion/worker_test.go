@@ -25,7 +25,7 @@ func TestExtractionLimit(t *testing.T) {
 	}
 	for n := 1; n <= 5; n++ {
 		save(n)
-		if a.cfg.ExtractionConcurrency != n || a.batchLimit() != max(3, n) {
+		if a.cfg.ExtractionConcurrency != n {
 			t.Fatal(a.cfg)
 		}
 	}
@@ -50,10 +50,13 @@ func TestExtractionLimit(t *testing.T) {
 		if item.job.ID != fmt.Sprint(i) {
 			t.Fatal("duplicate or out-of-order admission")
 		}
-		a.save(item.job, now()+90)
+		j := item.job
+		j.Status, j.RemoteID = "running", "remote-"+j.ID
+		a.save(j, now()+90)
 	}
-	if a.nextJob() != "" {
-		t.Fatal("admitted a sixth job")
+	a.cfg.ExtractionConcurrency = 1
+	if next := a.claimWork(); len(next) != 1 || next[0].job.ID != "5" {
+		t.Fatal("remote jobs blocked the next extraction")
 	}
 }
 
@@ -176,5 +179,31 @@ func TestIndependentReconciliation(t *testing.T) {
 	defer a.lock(lockKey("file", j.File))()
 	if a.syncOne(&j, &Artifact{}, false) {
 		t.Fatal("write raced an edit")
+	}
+}
+
+func TestRemoteQueueDoesNotLimitExtraction(t *testing.T) {
+	a := testApp(t)
+	a.cfg.ExtractionConcurrency = 3
+	a.exec("INSERT INTO batches(id,created,plan) VALUES('bulk',1,'{\"Mode\":\"generate\"}')")
+	const total = 32
+	for i := range total {
+		j := Job{ID: fmt.Sprint(i), Batch: "bulk", Active: true, Mode: "generate", Status: "waiting"}
+		a.exec("INSERT INTO jobs(id,batch,phase,due,body) VALUES(?,'bulk','waiting',0,?)", j.ID, encode(j))
+	}
+	for submitted := 0; submitted < total; {
+		work := a.claimWork()
+		if len(work) != min(3, total-submitted) {
+			t.Fatalf("after %d submissions claimed %d", submitted, len(work))
+		}
+		for _, item := range work {
+			j := item.job
+			j.Status, j.RemoteID = "queued", "remote-"+j.ID
+			a.save(j, 0)
+			submitted++
+		}
+	}
+	if a.nextJob() != "" || a.summary("bulk").Counts["active"] != total {
+		t.Fatal("submitted jobs were rescheduled or lost")
 	}
 }

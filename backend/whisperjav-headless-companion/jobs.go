@@ -213,6 +213,9 @@ func (a *App) syncProgress() bool {
 	return a.dispatch() || worked
 }
 
+// Bound REST work per pass independently of FFmpeg concurrency and queue size.
+const reconciliationPageSize = 5
+
 func (a *App) reconcile() bool {
 	release := a.tryLock("reconcile")
 	if release == nil {
@@ -221,7 +224,7 @@ func (a *App) reconcile() bool {
 	defer release()
 	// Close the cursor before work: the process has one SQLite connection.
 	rows, err := a.db.Query(`SELECT id FROM jobs WHERE due IS NOT NULL AND phase!='waiting' AND due<=?
- AND json_extract(body,'$.RemoteID')!='' ORDER BY cancel DESC,due,rowid LIMIT ?`, now(), a.batchLimit()*2)
+ AND json_extract(body,'$.RemoteID')!='' ORDER BY cancel DESC,due,rowid LIMIT ?`, now(), reconciliationPageSize*2)
 	check(err, "storage")
 	defer rows.Close()
 	var ids []string
@@ -237,7 +240,7 @@ func (a *App) reconcile() bool {
 		if a.process(id, Plan{}, true) {
 			count++
 		}
-		if count >= a.batchLimit() {
+		if count >= reconciliationPageSize {
 			break
 		}
 	}

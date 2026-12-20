@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2
+
+- Continue processing new batches of audio without waiting for remote subtitles. Extraction concurrency only controls local FFmpeg work.
+
 ## 0.7.1
 
 - Show aggregate extraction and upload progress for each worker in the native Stash queue.

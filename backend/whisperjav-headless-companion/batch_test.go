@@ -95,7 +95,7 @@ func TestBatchScopeAndLifecycle(t *testing.T) {
 		t.Fatal("duplicate work")
 	}
 	var active []Job
-	for i := 0; i < batchWindow; i++ {
+	for i := 0; i < 3; i++ {
 		j := a.get(a.nextJob())
 		if _, ok := a.admit(j); !ok {
 			t.Fatal("admission failed")
@@ -103,9 +103,16 @@ func TestBatchScopeAndLifecycle(t *testing.T) {
 		a.save(j, now()+100)
 		active = append(active, j)
 	}
-	if a.nextJob() != "" {
-		t.Fatal("exceeded remote window")
+	if a.nextJob() == "" {
+		t.Fatal("active jobs blocked the next group")
 	}
+	retrying := active[0]
+	retrying.Status, retrying.Failures, retrying.Problem = "uploading", 1, "http_429"
+	a.save(retrying, now()+100)
+	if a.nextJob() != "" {
+		t.Fatal("admitted new work during upload backoff")
+	}
+	a.save(active[0], now()+100)
 	a.batchAction("batch.pause", p)
 	active[0].Active = false
 	active[0].Problem = "audio"

@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def run(image):
     uploads = []
     release_upload = threading.Event()
+    release_batch = threading.Event()
     ready = threading.Event()
     expired = threading.Event()
     streaming = threading.Event()
@@ -42,6 +43,8 @@ def run(image):
             uploads.append((self.path, self.headers.get('Idempotency-Key'), body))
             if len(uploads) == 1:
                 release_upload.wait(15)
+            if len(uploads) == 5:
+                release_batch.wait(30)
             self.send({'id': str(len(uploads))})
 
         def do_GET(self):
@@ -389,43 +392,51 @@ def run(image):
             assert len(uploads) == 4 and uploads[-1][0].endswith('/translate')
             assert b'Corrected' in uploads[-1][2] and target.exists()
             print(image, 'filtered preview and selected batch translation passed', flush=True)
-            for i in range(4):
+            for i in range(5):
                 subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', f'color=s=320x240:d={4+i}',
                                 '-f', 'lavfi', '-i', f'sine=frequency={600+i}:duration=3', '-c:v', 'mpeg4',
                                 '-c:a', 'aac', str(media / f'batch{i}.mp4')], check=True)
             scan('/config/media')
             draft = operation('batch.scope', {'Scope': {'Filter': {}}})
-            assert draft['Total'] == 5, draft
+            assert draft['Total'] == 6, draft
             args.update(ID=draft['ID'], Mode='generate')
-            assert operation('batch.preview', args)['Counts'] == {'generate': 4, 'covered': 1}
+            assert operation('batch.preview', args)['Counts'] == {'generate': 5, 'covered': 1}
             settings = operation('settings.get')['Settings']
             assert settings['ExtractionConcurrency'] == 1
             settings['ExtractionConcurrency'] = 3
             operation('settings.save', {'Settings': settings})
             ready.clear()
             operation('batch.start', args)
-            for _ in range(60):
-                if len(uploads) >= 7:
-                    break
-                time.sleep(.5)
-            assert len(uploads) == 7
-            operation('batch.pause', args)
-            ready.set()
-            for _ in range(80):
+            # Pause while the first group is uploading, before the worker can chain.
+            try:
+                for _ in range(60):
+                    if len(uploads) >= 5:
+                        break
+                    time.sleep(.5)
+                assert len(uploads) == 5
+                operation('batch.pause', args)
                 info = operation('batch.details', args)['Summary']
-                if info['Counts'].get('ready') == 3:
+                assert info['Status'] == 'paused' and info['Counts']['waiting'] >= 2, info
+            finally:
+                release_batch.set()
+            operation('batch.resume', args)
+            # Hold every remote job in transcription until all five files arrive.
+            for _ in range(80):
+                group = operation('batch.details', args)
+                if sum(j['Status'] == 'running' and bool(j['RemoteID']) for j in group['Items']) == 5:
                     break
                 time.sleep(.5)
-            assert info['Status'] == 'paused' and info['Counts'] == {'ready': 3, 'waiting': 1, 'skipped': 1}, info
-            operation('batch.resume', args)
+            assert len(uploads) == 9 and group['Summary']['Counts']['active'] == 5, group['Summary']
+            assert sum(j['Status'] == 'running' for j in group['Items']) == 5
+            ready.set()
             for _ in range(60):
                 info = operation('batch.details', args)['Summary']
                 if not info['Active']:
                     break
                 time.sleep(.5)
-            assert info['Counts'] == {'ready': 4, 'skipped': 1}, info
-            assert len(uploads) == 8 and all(b'fLaC' in u[2] and b'ftyp' not in u[2] for u in uploads[4:])
-            print(image, 'bounded batch generation, pause, delivery and resume passed')
+            assert info['Counts'] == {'ready': 5, 'skipped': 1}, info
+            assert len(uploads) == 9 and all(b'fLaC' in u[2] and b'ftyp' not in u[2] for u in uploads[4:])
+            print(image, 'five submissions across extraction groups before remote completion, pause and resume passed')
             settings = operation('settings.get')['Settings']
             assert not settings['GenerateOnCreate']
             operation('sync.stop')
@@ -439,7 +450,7 @@ def run(image):
             original = media / 'intake1.ja.srt'
             original.write_bytes(sample.replace(b'Synthetic', b'Protected'))
             scan('/config/media')
-            assert not operation('sync.status')['Running'] and len(uploads) == 8
+            assert not operation('sync.status')['Running'] and len(uploads) == 9
             operation('sync.start')
             wait_timer(True)
             for _ in range(80):
@@ -447,7 +458,7 @@ def run(image):
                     break
                 time.sleep(.5)
             assert (media / 'intake0.ja.srt').exists()
-            assert len(uploads)==9 and uploads[-1][0].endswith('/transcribe')
+            assert len(uploads)==10 and uploads[-1][0].endswith('/transcribe')
             assert b'fLaC' in uploads[-1][2] and b'"translation"' not in uploads[-1][2]
             assert b'Protected' in original.read_bytes()
             print(image, 'opt-in generation, stopped timer and existing subtitle protection passed')

@@ -33,7 +33,7 @@ func (a *App) recordScene(scene string) {
 	check(err, "storage")
 }
 
-// Coalesce imports while retaining the normal per-file exclusion and batch window.
+// Coalesce imports while retaining the normal per-file exclusion and batch scheduling.
 func (a *App) importScenes() {
 	if !a.cfg.GenerateOnCreate || !a.timerEnabled() {
 		return

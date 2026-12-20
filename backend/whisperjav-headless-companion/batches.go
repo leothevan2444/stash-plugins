@@ -249,11 +249,8 @@ func (a *App) retryBatch(id string) {
 	check(tx.Commit(), "storage")
 }
 
-const batchWindow = 3
-
-// Native workers handle new uploads and explicitly requested batch retries only.
-func (a *App) batchLimit() int { return max(batchWindow, a.cfg.ExtractionConcurrency) }
-
+// Headless owns its queue. Only a paused batch or an active retry backoff
+// should hold new admissions while previously submitted jobs run remotely.
 func (a *App) nextJob(selected ...string) string {
 	var id string
 	if selected == nil {
@@ -271,9 +268,8 @@ func (a *App) nextJob(selected ...string) string {
 	}
 	e = a.db.QueryRow(`SELECT (SELECT id FROM jobs WHERE batch=b.id AND phase='waiting' ORDER BY rowid LIMIT 1)
  FROM batches b WHERE paused='' AND EXISTS(SELECT 1 FROM jobs WHERE batch=b.id AND phase='waiting')
- AND (SELECT count(*) FROM jobs WHERE phase='active')<?
  AND NOT EXISTS(SELECT 1 FROM jobs WHERE phase='active' AND json_extract(body,'$.Failures')>0)
- ORDER BY turn,b.rowid LIMIT 1`, a.batchLimit()).Scan(&id)
+ ORDER BY turn,b.rowid LIMIT 1`).Scan(&id)
 	if e != sql.ErrNoRows {
 		check(e, "storage")
 	}
