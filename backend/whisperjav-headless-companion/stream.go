@@ -150,7 +150,7 @@ func (s *subscription) read(ctx context.Context, r io.Reader, heartbeat func(), 
 					heartbeat()
 					ready(true)
 				}
-				if changed {
+				if changed || name == "stream.ready" {
 					s.signal()
 				}
 			}
@@ -171,7 +171,9 @@ func (s *subscription) mark(ctx context.Context, e taskEvent, id string) (bool, 
  AND json_extract(body,'$.Server')=? AND json_extract(body,'$.RemoteID')!=''
  AND json_extract(body,'$.Status') IN ('running','queued','canceling','retrying')`
 	args := []any{s.server}
-	if e.Event != "stream.ready" {
+	if e.Event == "stream.ready" {
+		q += " AND json_extract(body,'$.Failures')=0"
+	} else {
 		q += " AND json_extract(body,'$.RemoteID')=?"
 		args = append(args, e.Task)
 		if e.Event != "task.deleted" {
@@ -260,11 +262,33 @@ func (a *App) updateStream() {
 	go s.run(ctx)
 }
 
+func (a *App) streamLive() bool { return a.feed != nil && a.feed.live.Load() }
+
+func (a *App) streamMode() string {
+	if a.feed == nil || !a.feed.idle.IsZero() {
+		return "idle"
+	}
+	if a.streamLive() {
+		return "live"
+	}
+	return "polling"
+}
+
 func (s *subscription) run(ctx context.Context) {
 	defer close(s.done)
+	backoff := 3 * time.Second
 	for ctx.Err() == nil {
-		code := s.consume(ctx, s.live.Store)
-		delay := 3 * time.Second
+		code := s.consume(ctx, func(live bool) {
+			previous := s.live.Swap(live)
+			if live {
+				backoff = 3 * time.Second
+			}
+			if previous && !live && ctx.Err() == nil {
+				s.signal()
+			}
+		})
+		delay := backoff
+		backoff = min(time.Minute, backoff*2)
 		switch code {
 		case 401, 403, 404, 405, 422:
 			delay = 5 * time.Minute

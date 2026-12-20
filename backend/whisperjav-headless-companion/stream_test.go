@@ -132,7 +132,7 @@ func TestSingletonStreamLifecycle(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("no snapshot")
 		}
-		if !a.feed.live.Load() || <-connections != "Bearer "+key || len(connections) != 0 {
+		if !a.feed.live.Load() || len(connections) != 1 || <-connections != "Bearer "+key {
 			t.Fatal("unexpected credential or subscriber")
 		}
 	}
@@ -142,5 +142,88 @@ func TestSingletonStreamLifecycle(t *testing.T) {
 	a.updateStream()
 	if a.feed != nil {
 		t.Fatal("idle subscriber retained")
+	}
+}
+
+func TestLiveDeadlineAndFallback(t *testing.T) {
+	a := testApp(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"id":"remote","attempt":2,"stage":"transcribing","status":"running"}`)
+	}))
+	defer server.Close()
+	a.cfg.URL = server.URL
+	j := streamJob(a, server.URL)
+	a.feed = &subscription{}
+	a.feed.live.Store(true)
+	a.exec("UPDATE jobs SET due=0")
+	deadline := func() int64 {
+		var d int64
+		check(a.db.QueryRow("SELECT due FROM jobs").Scan(&d), "storage")
+		return d - now()
+	}
+	if !a.reconcile() || deadline() < 58 || a.reconcile() {
+		t.Fatal("unexpected live deadline")
+	}
+	a.feed.live.Store(false)
+	a.refreshRemote()
+	if !a.reconcile() || deadline() > 5 || deadline() < 3 {
+		t.Fatal("did not resume polling")
+	}
+	j.Artifacts = []Artifact{{State: "scanning"}}
+	if canWait(j) {
+		t.Fatal("scan should keep short cadence")
+	}
+	j.Artifacts = nil
+	j.Cancel = true
+	if canWait(j) {
+		t.Fatal("cancel should keep short cadence")
+	}
+	j.Failures = 1
+	a.save(j, now()+120)
+	a.refreshRemote()
+	if deadline() < 115 {
+		t.Fatal("backoff was bypassed")
+	}
+}
+
+func TestUnsupportedStream(t *testing.T) {
+	for _, status := range []int{401, 404, 422, 429, 503} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
+		s := subscription{server: server.URL}
+		got := s.consume(t.Context(), func(ok bool) {
+			if ok {
+				t.Error("false ready")
+			}
+		})
+		server.Close()
+		if got != status {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestRemotePauseAndRemoval(t *testing.T) {
+	a := testApp(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/tasks/remote" {
+			fmt.Fprint(w, `{"id":"remote","status":"queued","held":true}`)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+	a.cfg.URL = server.URL
+	j := streamJob(a, server.URL)
+	a.save(j, 0)
+	if !a.reconcile() || !a.get(j.ID).Held {
+		t.Fatal("remote pause missing")
+	}
+	j.RemoteID = "deleted"
+	j.Artifacts = []Artifact{{State: "synced", ID: "kept"}}
+	a.save(j, 0)
+	a.reconcile()
+	got := a.get(j.ID)
+	if got.Active || got.Problem != "remote_missing" || got.Artifacts[0].State != "synced" {
+		t.Fatal(got)
 	}
 }

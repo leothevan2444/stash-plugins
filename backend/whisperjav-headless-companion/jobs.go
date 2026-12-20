@@ -13,6 +13,7 @@ import (
 )
 
 type Job struct {
+	Held                                              bool               `json:",omitempty"`
 	WaitSeconds                                       *int64             `json:",omitempty"`
 	ExtractSeconds                                    float64            `json:",omitempty"`
 	ExtractPercent                                    *int               `json:",omitempty"`
@@ -97,7 +98,7 @@ func (a *App) save(j Job, next int64) {
 		due = next
 	}
 	// Preserve a notification that arrived while the REST request was in flight.
-	_, e := a.db.Exec("UPDATE jobs SET body=?,due=CASE WHEN due=-1 AND ? IS NOT NULL THEN 0 ELSE ? END,phase=? WHERE id=?", encode(j), due, due, phase(j), j.ID)
+	_, e := a.db.Exec("UPDATE jobs SET body=?,due=CASE WHEN (due=-1 OR (cancel=1 AND NOT ?)) AND ? IS NOT NULL THEN 0 ELSE ? END,phase=? WHERE id=?", encode(j), j.Cancel, due, due, phase(j), j.ID)
 	check(e, "busy")
 }
 func (a *App) list(p Payload) M {
@@ -187,8 +188,25 @@ func (a *App) worker() any {
 	return a.runWork(work)
 }
 
-// Reconcile already submitted jobs without adding entries to Stash's task history.
+func canWait(j Job) bool {
+	if j.Cancel || !j.Active || j.Problem != "" || (j.Status != "running" && j.Status != "queued") {
+		return false
+	}
+	for _, x := range j.Artifacts {
+		if x.State == "pending" || x.State == "scanning" || transient(x.Problem) {
+			return false
+		}
+	}
+	return true
+}
 
+// Resume short polling on startup and disconnect. Keep provider backoff intact.
+func (a *App) refreshRemote() {
+	a.exec(`UPDATE jobs SET due=0 WHERE due>? AND phase!='waiting' AND json_extract(body,'$.RemoteID')!=''
+ AND json_extract(body,'$.Failures')=0 AND json_extract(body,'$.Status') IN ('running','queued')`, now()+5)
+}
+
+// Reconcile already submitted jobs without adding entries to Stash's task history.
 func (a *App) syncProgress() bool {
 	worked := a.reconcile()
 	return a.dispatch() || worked
@@ -253,6 +271,9 @@ func (a *App) process(id string, plan Plan, remote bool) bool {
 		defer func() {
 			if err := recover(); err != nil {
 				j.Problem = safe(err)
+				if j.RemoteID != "" && (j.Problem == "http_404" || j.Problem == "http_410") {
+					j.Problem = "remote_missing"
+				}
 				if j.Batch != "" && j.Status == "waiting" && slices.Contains([]string{"media", "audio", "no_track"}, j.Problem) {
 					j.Status = "skipped"
 					j.Active = false
@@ -279,6 +300,11 @@ func (a *App) process(id string, plan Plan, remote bool) bool {
 		}
 		a.advance(&j)
 		j.Failures = 0
+		// SSE reports remote work, never local scans, delivery retries or cancellation.
+		if remote && a.streamLive() && canWait(j) {
+			delay = 60
+		}
+
 	}()
 	a.blockBatch(j)
 	a.save(j, now()+delay)
@@ -373,6 +399,7 @@ func (a *App) advance(j *Job) {
 	}
 	j.RemoteSeconds = r.StageSeconds
 	j.Status = r.Status
+	j.Held = r.Held
 	j.Stage = r.Stage
 	j.Percent = r.Progress.Percent
 	j.Attempt = r.Attempt

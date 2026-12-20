@@ -20,6 +20,8 @@ def run(image):
     uploads = []
     ready = threading.Event()
     expired = threading.Event()
+    streaming = threading.Event()
+    snapshots = []
     name = 'whisperjav-headless-companion'
     sample = b'1\n00:00:00,000 --> 00:00:01,000\nSynthetic caption\n\n'
 
@@ -40,6 +42,35 @@ def run(image):
             self.send({'id': str(len(uploads))})
 
         def do_GET(self):
+            if self.path.startswith('/api/v1/events?'):
+                if not streaming.is_set():
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/event-stream')
+                self.end_headers()
+
+                def event(name, seq=None, **args):
+                    if seq is not None:
+                        self.wfile.write(f'id: {seq}\n'.encode())
+                    body = json.dumps(dict(event=name, **args))
+                    self.wfile.write(f'event: {name}\ndata: {body}\n\n'.encode())
+                    self.wfile.flush()
+
+                try:
+                    event('stream.ready', 1)
+                    identity = dict(task_id='1', client_id=uploads[0][1], attempt=1)
+                    for _ in range(80):
+                        if ready.wait(.25):
+                            event('task.succeeded', 2, **identity)
+                            break
+                        event('task.progress', stage='transcribing', progress={'percent': 47}, **identity)
+                    while streaming.wait(0) and not expired.wait(.25):
+                        self.wfile.write(b': ping\n\n')
+                        self.wfile.flush()
+                except OSError:
+                    pass
+                return
             if self.path in ('/index.yml', '/' + name + '.zip'):
                 self.send((ROOT / '_site/main' / self.path[1:]).read_bytes())
             elif expired.is_set() and '/tasks/' in self.path:
@@ -54,7 +85,8 @@ def run(image):
             else:
                 ident = self.path.split('/')[-1]
                 if not ready.is_set():
-                    self.send({'id': ident, 'status': 'running'})
+                    snapshots.append(ident)
+                    self.send({'id': ident, 'status': 'running', 'stage':'transcribing', 'attempt':1})
                     return
                 if ident == '3':
                     self.send({'id': ident, 'status': 'succeeded', 'stage_seconds': {'queued': 1.5}, 'artifacts': [
@@ -223,13 +255,23 @@ def run(image):
                 raise TimeoutError('Stash did not restart')
             assert operation('sync.status')['Enabled']
             assert not operation('sync.status')['Running']
+            streaming.set()
             with ThreadPoolExecutor(max_workers=6) as pool:
                 assert all(pool.map(operation, ['resume'] * 6))
             wait_timer(True)
             processes = subprocess.check_output(['docker', 'top', container, '-eww', '-o', 'pid,args'], text=True)
             assert sum(line.rstrip().endswith('/' + name + ' timer') for line in processes.splitlines()) == 1
-            # Allow any immediate resume pass to observe the running task.
-            time.sleep(1)
+            for _ in range(60):
+                if (operation('sync.status')['Mode'] == 'live'
+                        and operation('jobs')['Items'][0]['Percent'] == 47):
+                    break
+                time.sleep(.2)
+            else:
+                raise AssertionError('SSE progress missing')
+            count = len(snapshots)
+            time.sleep(6)
+            assert len(snapshots) == count, 'healthy stream kept polling'
+            print(image, 'live SSE progress without short REST polling passed', flush=True)
             ready.set()
             for _ in range(85):
                 if sub.exists():
@@ -237,6 +279,7 @@ def run(image):
                 time.sleep(.5)
             else:
                 raise AssertionError('No automatic delivery by the built-in timer')
+            streaming.clear()
             operation('sync.stop')
             wait_timer(False)
             assert not operation('sync.status')['Enabled']

@@ -27,6 +27,7 @@ type Capabilities struct {
 	Max_upload_mb        int64
 }
 type Remote struct {
+	Held              bool
 	StageSeconds      map[string]float64 `json:"stage_seconds"`
 	ID, Status, Stage string
 	Progress          struct{ Percent *float64 }

@@ -98,7 +98,7 @@ func (a *App) timerStatus() M {
 		lock.Close()
 	}
 	last, _ := strconv.ParseInt(a.value("timer_last"), 10, 64)
-	return M{"ImportProblem": a.value("ingest_problem"), "Enabled": a.timerEnabled(), "Running": running, "Internal": last, "Healthy": running && last > 0 && now()-last <= 90}
+	return M{"Mode": a.value("stream_mode"), "ImportProblem": a.value("ingest_problem"), "Enabled": a.timerEnabled(), "Running": running, "Internal": last, "Healthy": running && last > 0 && now()-last <= 90}
 }
 
 func runTimer() {
@@ -129,6 +129,8 @@ func runTimer() {
 	defer a.db.Close()
 	defer a.stopStream()
 	a.set("timer_last", "0")
+	a.set("stream_mode", "idle")
+	a.refreshRemote()
 	var next time.Time
 	failures := 0
 	for a.timerEnabled() {
@@ -188,6 +190,16 @@ func (a *App) timerTick() (keep, healthy bool) {
 			// The service outlives individual settings edits and credential changes.
 			a.loadSettings()
 			a.updateStream()
+			mode := a.streamMode()
+			if mode == "polling" {
+				a.refreshRemote()
+			}
+			if old := a.value("stream_mode"); old != mode {
+				if old == "live" && mode == "idle" {
+					a.refreshRemote()
+				}
+				a.set("stream_mode", mode)
+			}
 			a.syncProgress()
 			a.importScenes()
 			a.set("timer_last", strconv.FormatInt(now(), 10))

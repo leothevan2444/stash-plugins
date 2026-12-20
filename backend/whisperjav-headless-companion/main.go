@@ -295,6 +295,7 @@ func (a *App) handle(req Request) any {
 	case "cancel", "retry", "resync", "replace", "clear":
 		return a.action(req.Operation, p)
 	case "sync":
+		a.refreshRemote()
 		return a.syncProgress()
 	case "worker":
 		return a.worker()
