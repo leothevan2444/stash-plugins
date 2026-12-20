@@ -95,7 +95,8 @@
     return h(Button, { type: 'button', size: 'sm', variant, disabled, onClick: fn }, text);
   }
   function select(label, value, items, change, placeholder, setting, disabled) {
-    const control = h(Form.Control, { as: 'select', disabled, className: 'input-control', 'aria-label': label, value: value ?? '', onChange: e => change(e.target.value) },
+    const namedOption = ['Pipeline', 'Model', 'Provider', 'TranslationModel'].includes(setting);
+    const control = h(Form.Control, { as: 'select', disabled, title: namedOption && value ? value : undefined, className: 'input-control', 'aria-label': label, value: value ?? '', onChange: e => change(e.target.value) },
         placeholder && h('option', { value: '' }, placeholder),
         items.map(item => {
           const [key, name] = Array.isArray(item) ? item : [item, item];
@@ -116,7 +117,7 @@
     const [data, set] = React.useState(null), [error, setError] = React.useState('');
     const key = JSON.stringify(payload);
     React.useEffect(() => {
-      let generation = 0, timer;
+      let generation = 0, timer, nextSync = 0;
       setError('');
       async function load() {
         clearTimeout(timer);
@@ -126,8 +127,15 @@
           if (ticket !== generation) return;
           set(result); setError('');
           if (poll && result.Active) {
-            if (!document.hidden) await rpc('sync');
-            if (ticket === generation) timer = setTimeout(load, 5000);
+            // Refresh local FFmpeg samples without increasing remote sync frequency.
+            const visible = !document.hidden;
+            const extracting = visible && result.Items?.some(j =>
+              j.Active && !j.Cancel && j.Status === 'preparing' && j.ExtractPercent !== 100 && j.Mode !== 'translate');
+            if (visible && Date.now() >= nextSync) {
+              nextSync = Date.now() + 5000;
+              await rpc('sync');
+            }
+            if (ticket === generation) timer = setTimeout(load, extracting ? 1000 : 5000);
           }
         } catch (e) {
           if (ticket === generation) {

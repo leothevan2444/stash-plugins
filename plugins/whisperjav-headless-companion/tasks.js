@@ -8,11 +8,57 @@
     canceling: '取消中', canceled: '已取消', succeeded: '已完成', failed: '失败', synced: '就绪', scanning: '等待识别',
     conflict: '已有同语言字幕', error: '同步失败', written: '已写入非主文件', partial: '不完整',
     generate: '生成字幕', both: '生成并翻译', translate: '翻译字幕', waiting_translation: '等待翻译', translating: '翻译中',
+    starting:'引擎启动', extracting:'远端音频处理', scene_detection:'场景检测', loading_model:'加载模型',
+    postprocessing:'后处理', validating:'校验', finalizing:'远端收尾',
     original: '原文', translation: '译文', completed: '已完成', transcribing: '转写中',
   };
   const names = { partial_failure:'Partially failed', complete:'Complete missing subtitles', active:'Processing', ready:'Ready', paused:'Paused', waiting:'Waiting', skipped:'Skipped', both: 'Generate and translate', generate: 'Generate subtitles', translate: 'Translate subtitles', synced: 'Ready', written: 'Saved to secondary file', conflict: 'Existing subtitle', scanning: 'Indexing' };
   const label = (s, t) => t(names[s] || s, labels[s] || s);
+  function elapsed(seconds, t) {
+    if (seconds > 0 && seconds < 0.1) return t('<0.1 s','不足 0.1 秒');
+    if (seconds < 59.95) return +seconds.toFixed(1) + t(' s',' 秒');
+    const n = Math.round(seconds);
+    const hours = Math.floor(n / 3600), minutes = Math.floor(n / 60) % 60;
+    return (hours ? hours + t(' h ',' 小时 ') : '') +
+      (minutes ? minutes + t(' min ',' 分 ') : '') + n % 60 + t(' s',' 秒');
+  }
+  function timings(j, t, compact = false) {
+    const remote = j.RemoteSeconds || {};
+    const stages = [
+      [t('Local wait','本地等待'), j.WaitSeconds],
+      [t('Audio extraction','提取音频'), j.ExtractSeconds],
+      [t('Upload','上传'), j.UploadSeconds],
+      [t('Headless queue','远端排队'), remote.queued],
+      [t('Preparation','远端准备'), remote.preparing],
+      [t('Startup','引擎启动'), remote.starting],
+      [t('Remote audio processing','远端音频处理'), remote.extracting],
+      [t('Scene detection','场景检测'), remote.scene_detection],
+      [t('Model loading','加载模型'), remote.loading_model],
+      [t('Transcription','语音识别'), remote.transcribing],
+      [t('Post-processing','后处理'), remote.postprocessing],
+      [t('Validation','校验'), remote.validating],
+      [t('Translation queue','等待翻译'), remote.waiting_translation],
+      [t('Translation','字幕翻译'), remote.translating],
+      [t('Finalization','远端收尾'), remote.finalizing],
+      [t('Subtitle sync','字幕同步'), j.SyncSeconds],
+    ].filter(([,seconds]) => Number.isFinite(seconds) && seconds >= 0);
+    if (!stages.length) return null;
+    const title = t('Stage timings','分阶段耗时');
+    const rows = h('dl',{className:'mb-2 mt-1'},stages.map(([name,seconds]) =>
+      h('div',{key:name,className:'d-flex justify-content-between'},
+        h('dt',{className:'font-weight-normal mr-3'}, name),
+        h('dd',{className:'mb-0 text-nowrap'},elapsed(seconds,t)))));
+    return compact ? h('details',null,h('summary',null,title),rows)
+      : h('section',{'aria-label':title},h('strong',null,title),rows);
+  }
   function status(j, t) {
+    if (j.Active && !j.Cancel && j.Status === 'preparing' && j.Mode !== 'translate') {
+      if (j.ExtractPercent === 100) return t('Waiting to upload','等待上传');
+      return [t('Extracting audio','正在提取音频'),
+        j.ExtractPercent != null && j.ExtractPercent + '%',
+        j.ExtractSeconds != null && t('Elapsed ','已用时 ') + elapsed(j.ExtractSeconds,t)
+      ].filter(Boolean).join(' · ');
+    }
     let text = j.Cancel && j.Active ? 'canceling' : j.Status;
     if (j.Batch && !j.Active && !['skipped','canceled'].includes(j.Status)) {
       text = j.Cancel ? 'canceled' : j.Status==='succeeded' && !j.Problem && j.Artifacts?.length &&
@@ -47,10 +93,11 @@
     const sync = j => (j.Artifacts || []).map(x => x.Language + ' · ' + label(x.State,t)).join(', ') || '—';
     const link = (j, compact = false) => h(api.libraries.ReactRouterDOM.Link, { to: '/scenes/' + j.Scene, title: j.Scene + ' · ' + j.Label }, compact ? (j.Code || j.Scene) : (j.Label || '#' + j.Scene));
     const details = selected.startsWith('batch:') ? h(w.BatchDetails,{id:selected.slice(6),close:()=>select('')}) : job?.Group ? h(w.BatchDetails,{ id:job.ID,close:()=>select('') }) : job && dialog(t('Subtitle task','字幕任务'), h(React.Fragment, null,
-      link(job), h('div', null, job.ID), h('p', null, status(job,t), ' · ', label(job.Stage,t)),
+      link(job), h('div', null, job.ID), h('p', null, status(job,t), job.Stage && ' · ' + label(job.Stage,t)),
       h('div', null, t('Remote task', '远端任务'), ' ', job.RemoteID || '—', ' · ', t('Attempt', '执行次数'), ' ', job.Attempt),
       h('div', null, t('File ID', '文件 ID'), ' ', job.File, ' · ', job.Source.Name || t('Audio stream', '音轨') + ' ' + job.Track),
       h('p', null, Object.values(job.Options).filter(x => typeof x === 'string' && x).join(' · ')),
+      timings(job,t),
       job.Warnings > 0 && h('p', { className: 'text-warning' }, job.Warnings + t(' Headless warnings', ' 条 Headless 警告')),
       (job.Problem || job.RemoteError) && h('p', { className: 'text-danger' }, message(job.Problem || job.RemoteError,t)),
       job.Artifacts.map(x => h('div', { className: 'wj-actions', key: x.ID },
@@ -85,5 +132,5 @@
           button(t('Previous page','上一页'),()=>setPage(page-1),page<=1 || action.busy),
           button(t('Next page','下一页'),()=>setPage(page+1),page>=pages || action.busy))), details);
   }
-  Object.assign(w,{ Tasks, ManagerTasks, useJobs, label, status });
+  Object.assign(w,{ Tasks, ManagerTasks, useJobs, label, status, timings });
 })(globalThis.WhisperJAVCompanion);

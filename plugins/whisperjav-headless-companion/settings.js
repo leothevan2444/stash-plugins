@@ -155,6 +155,14 @@
         t('Test connection','测试连接'))),
       h(SyncStatus,{initial:cfg.Sync}),
       h(api.components.Setting, {
+        id:'wj-setting-extraction',heading:t('Audio extraction concurrency','音频提取并发数'),
+        subHeading:t('Maximum videos to extract at once. Higher values increase disk load and temporary space usage. Use 1 for a single hard drive.',
+          '同时提取音频的影片数上限。并发越高，磁盘负载和临时空间需求越大。单块机械硬盘建议选 1。'),
+      }, h(Form.Control,{as:'select',className:'input-control','aria-label':t('Audio extraction concurrency','音频提取并发数'),
+        value:s.ExtractionConcurrency || 1,disabled:action.busy || !s.URL,
+        onChange:e=>save({ExtractionConcurrency:Number(e.target.value)})},
+        [1,2,3,4,5].map(n=>h('option',{key:n,value:n},n)))),
+      h(api.components.Setting, {
         id:'wj-setting-ingest',heading:t('Generate subtitles for newly added scenes','入库时自动生成字幕'),
         subHeading:t('Background sync uploads audio from the primary video to Headless for missing original subtitles. No translation.','后台同步服务会提取新影片主视频的音频并上传至 Headless，仅生成缺少的原文字幕，不自动翻译。'),
       }, h(Form.Switch,{id:'wj-ingest-toggle',role:'switch','aria-label':t('Generate subtitles for newly added scenes','入库时自动生成字幕'),

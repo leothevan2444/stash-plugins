@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -29,10 +30,14 @@ type Connection struct {
 type Options struct {
 	Language, Pipeline, Model, Provider, TranslationModel, Target, Format string
 }
+
+const maxExtractions = 5
+
 type Settings struct {
-	GenerateOnCreate bool
-	URL              string
-	Defaults         Options
+	ExtractionConcurrency int
+	GenerateOnCreate      bool
+	URL                   string
+	Defaults              Options
 }
 type Payload struct {
 	Scope                                    Scope
@@ -53,6 +58,7 @@ type Request struct {
 	Payload   Payload
 }
 type App struct {
+	delivery       sync.Mutex
 	db             *sql.DB
 	dir, base, key string
 	cookie         *http.Cookie
@@ -168,6 +174,9 @@ func (a *App) loadSettings() {
 		a.cfg = saved.Settings
 		a.key = saved.Key
 	}
+	if a.cfg.ExtractionConcurrency < 1 || a.cfg.ExtractionConcurrency > maxExtractions {
+		a.cfg.ExtractionConcurrency = 1
+	}
 }
 func (a *App) exec(q string, args ...any) sql.Result {
 	r, e := a.db.Exec(q, args...)
@@ -232,6 +241,13 @@ func (a *App) handle(req Request) any {
 		return true
 	case "settings.save":
 		c := p.Settings
+		// Older clients omit the setting when saving unrelated options.
+		if c.ExtractionConcurrency == 0 {
+			c.ExtractionConcurrency = a.cfg.ExtractionConcurrency
+		}
+		if c.ExtractionConcurrency < 1 || c.ExtractionConcurrency > maxExtractions {
+			fail("input")
+		}
 		c.URL = address(c.URL)
 		if c.URL != a.cfg.URL || p.ClearKey {
 			a.key = ""

@@ -142,7 +142,8 @@ for (const zh of [false,true]) test('WhisperJAV native scene and task controls '
   jobs[0].Status='queued';
   await page.evaluate(()=>globalThis.WhisperJAVCompanion.notify());
   await expect(shortcut.locator('.wj-state svg')).toBeVisible();
-  Object.assign(jobs[0],{Status:'succeeded',Active:false});
+  Object.assign(jobs[0],{Status:'succeeded',Active:false,WaitSeconds:0,UploadSeconds:0.05,
+    RemoteSeconds:{waiting_translation:3,translating:62},SyncSeconds:1.5});
   await page.evaluate(()=>globalThis.WhisperJAVCompanion.notify());
   await tab.locator('xpath=ancestor::*[@role="tablist"]').getByRole('tab').first().click();
   await expect(panel).not.toBeVisible();
@@ -157,11 +158,19 @@ for (const zh of [false,true]) test('WhisperJAV native scene and task controls '
   await modal.getByRole('button',{name:zh?'取消':'Cancel',exact:true}).click();
   expect(await player.evaluate(el=>el.isConnected)).toBe(true);
   expect(calls.filter(x=>x==='resume')).toHaveLength(1);
+  const longModel='large-v3-turbo-custom-model-with-a-long-name';
+  Object.assign(settings.Defaults,{Model:longModel,TranslationModel:longModel,Provider:'custom-translation-provider-with-a-long-name',Pipeline:'custom-speech-pipeline-with-a-long-name'});
   await openCompanionSettings(page);
   const manager = page.locator('.wj-manager');
   await centered(manager);
   releaseTasks();
   await expect(manager).toContainText('abcdefgh');
+  await manager.getByText('abcdefgh',{exact:true}).click();
+  const timings=modal.getByRole('region',{name:zh?'分阶段耗时':'Stage timings'});
+  await expect(timings).toContainText(zh?'1 分 2 秒':'1 min 2 s');
+  await expect(timings).toContainText(zh?'不足 0.1 秒':'<0.1 s');
+  await expect(timings).not.toContainText(zh?'提取音频':'Audio extraction');
+  await modal.getByRole('button',{name:zh?'关闭':'Close',exact:true}).last().click();
   expect(await manager.locator('.wj-tasks').evaluate(el=>parseFloat(getComputedStyle(el).paddingLeft))).toBeGreaterThan(0);
   const hook=page.getByText('Resume background sync',{exact:true});
   await expect(hook).toHaveCount(0);
@@ -184,6 +193,36 @@ for (const zh of [false,true]) test('WhisperJAV native scene and task controls '
   }
   await manager.getByText(zh?'设置':'Settings',{exact:true}).click();
   await expect(manager.locator('#wj-setting-background')).toContainText(zh?'正常运行':'Running');
+  const concurrency=manager.getByLabel(zh?'音频提取并发数':'Audio extraction concurrency',{exact:true});
+  await expect(concurrency).toHaveValue('1');
+  await expect(concurrency.locator('option')).toHaveText(['1','2','3','4','5']);
+  await concurrency.selectOption('5');
+  await expect.poll(()=>settings.ExtractionConcurrency).toBe(5);
+  await expect(concurrency).toBeEnabled();
+  const controls=manager.locator('.wj-settings select');
+  await expect(controls).toHaveCount(8);
+  await expect(manager.locator('#wj-setting-Model select')).toHaveAttribute('title',longModel);
+  const viewport=page.viewportSize();
+  for (const width of [390,1440]) {
+    await page.setViewportSize({width,height:viewport.height});
+    const layouts=await controls.evaluateAll(elements=>elements.map(el=>{
+      const style=getComputedStyle(el), rect=el.getBoundingClientRect(), font=parseFloat(style.fontSize);
+      const canvas=document.createElement('canvas').getContext('2d');
+      canvas.font=style.font;
+      const text=el.selectedOptions[0].text;
+      const available=el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+      return {text, arrowSpace:parseFloat(style.paddingRight)/font,
+        fits:rect.left>=0 && rect.right<=innerWidth,
+        readable:available>=canvas.measureText(text).width ||
+          (available>=6*font && style.textOverflow==='ellipsis' && el.title===text)};
+    }));
+    for (const field of layouts) {
+      expect(field.arrowSpace,field.text).toBeGreaterThanOrEqual(1.5);
+      expect(field.fits,field.text).toBe(true);
+      expect(field.readable,field.text).toBe(true);
+    }
+  }
+  await page.setViewportSize(viewport);
   const intake=manager.locator('#wj-ingest-toggle');
   await expect(intake).not.toBeChecked();
   if (zh) await intake.press('Space');
@@ -214,6 +253,7 @@ for (const zh of [false,true]) test('WhisperJAV native scene and task controls '
   await expect(hook).toHaveCount(0);
   await manager.getByText(zh?'设置':'Settings',{exact:true}).click();
   await expect(manager.locator('#wj-setting-Format select')).toBeEnabled();
+  await expect(concurrency).toHaveValue('5');
   expect(calls.filter(op=>op==='test')).toHaveLength(checks);
   failTest = true;
   await manager.getByRole('button',{name:zh?'测试连接':'Test connection',exact:true}).click();
@@ -386,7 +426,7 @@ for (const zh of [false,true]) test('WhisperJAV batch selection, preview and con
       case 'batch.scope':scopes.push(payload.Scope);data={ID:'batch123456',Total:payload.Scope.Selected?1:2};break;
       case 'batch.preview':data={Count:1,Counts:{[payload.Mode==='complete'?'translate':payload.Mode]:1}};break;
       case 'batch.start':starts.push(payload);data={ID:summary.ID};break;
-      case 'batch.details':data={Summary:summary,Items:[{ID:'j',Code:'DEMO-123',Scene:'1',Status:'waiting',Mode:'translate'}]};break;
+      case 'batch.details':data={Summary:summary,Items:[{ID:'j',Code:'DEMO-123',Scene:'1',Status:'preparing',Active:true,Mode:'both',ExtractPercent:63,ExtractSeconds:15,WaitSeconds:3}]};break;
       case 'batch.pause':summary.Status='paused';summary.Problem='manual';break;
       case 'batch.resume':summary.Status='running';break;
       case 'jobs':data={Total:1,Active:1,Items:[summary]};break;
@@ -409,6 +449,9 @@ for (const zh of [false,true]) test('WhisperJAV batch selection, preview and con
   await action.selectOption('complete');
   await dialog.getByRole('button',{name:zh?'开始处理':'Start processing'}).click();
   await expect(dialog).toContainText('DEMO-123');
+  await expect(dialog).toContainText(zh?'正在提取音频 · 63% · 已用时 15 秒':'Extracting audio · 63% · Elapsed 15 s');
+  await dialog.locator('summary').click();
+  await expect(dialog).toContainText(zh?'本地等待':'Local wait');
   expect(scopes[1].IDs).toHaveLength(1);
   expect(starts).toHaveLength(1);
   expect(starts[0].Mode).toBe('complete');

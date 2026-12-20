@@ -15,7 +15,16 @@
 .wj-settings .setting > div:last-child { min-width: 0; }
 .wj-settings .input-control { max-width: 100%; }
 #wj-setting-background [role=status] { white-space: nowrap; }
-#wj-setting-background > div:last-child { flex: 0 0 auto; }
+.wj-settings fieldset .setting > div:last-child,
+#wj-setting-background > div:last-child,
+#wj-setting-extraction > div:last-child { flex: 0 0 auto; }
+/* Keep the native arrow clear of the selected text, even for short options. */
+.wj-settings select.input-control {
+  width: min(16rem, 50vw);
+  padding-inline-end: 2rem;
+  text-overflow: ellipsis;
+}
+#wj-setting-extraction select, #wj-setting-Format select { width: 6rem; }
 .wj-panel .form-control { max-width: 100%; }
 .wj-manager > .wj-tasks { padding-inline: .75rem; }
 .scene-specs-overlay > .wj-badge:not(:last-child) {

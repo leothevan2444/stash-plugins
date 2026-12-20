@@ -146,7 +146,7 @@
             h('td',null,h(api.libraries.ReactRouterDOM.Link,{to:'/scenes/'+j.Scene,onClick:close,title:j.Scene+' · '+j.Label},j.Code||j.Scene)),
             h('td',null,label(j.Mode,t)),h('td',null,w.status(j,t)),
             h('td',null,j.Problem || j.RemoteError ? message(j.Problem || j.RemoteError,t) :
-              j.Artifacts?.map(x=>x.Language+' · '+label(x.State,t)).join(', ') || label(j.Stage,t))))))),
+              j.Artifacts?.map(x=>x.Language+' · '+label(x.State,t)).join(', ') || label(j.Stage,t), w.timings(j,t,true))))))),
         h('div',{className:'wj-actions justify-content-end'},page+' / '+pages,
           button(t('Previous page','上一页'),()=>go(page-1),page<=1),
           button(t('Next page','下一页'),()=>go(page+1),page>=pages)))),controls,close);

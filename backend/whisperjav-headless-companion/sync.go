@@ -13,6 +13,7 @@ func (a *App) cache(job, artifact string) string {
 	return filepath.Join(a.dir, "artifacts", job+"-"+artifact)
 }
 func (a *App) syncOne(j *Job, x *Artifact, replace bool) {
+	defer measure(&j.SyncSeconds)()
 	defer func() {
 		if e := recover(); e != nil {
 			x.State = "error"

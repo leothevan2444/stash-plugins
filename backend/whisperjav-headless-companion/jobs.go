@@ -13,6 +13,12 @@ import (
 )
 
 type Job struct {
+	WaitSeconds                                       *int64             `json:",omitempty"`
+	ExtractSeconds                                    float64            `json:",omitempty"`
+	ExtractPercent                                    *int               `json:",omitempty"`
+	UploadSeconds                                     float64            `json:",omitempty"`
+	SyncSeconds                                       float64            `json:",omitempty"`
+	RemoteSeconds                                     map[string]float64 `json:",omitempty"`
 	Batch                                             string
 	ID, Scene, File, Code, Label, Stamp, Server, Mode string
 	UploadBase                                        string
@@ -169,13 +175,11 @@ func (a *App) worker() any {
 	}()
 	defer a.lock("worker")()
 	defer a.set("dispatch", "0")
-	id := a.nextJob()
-	if id == "" {
-		return false
+	work := a.claimWork()
+	for _, item := range work {
+		chain = chain || item.job.Batch != ""
 	}
-	j := a.get(id)
-	chain = j.Batch != ""
-	return a.process(j)
+	return a.runWork(work)
 }
 
 // Reconcile already submitted jobs without adding entries to Stash's task history.
@@ -198,7 +202,7 @@ func (a *App) reconcile() bool {
 	}
 	// Bound work per pass and use one cutoff so a slow response cannot cause a second check.
 	cutoff := now()
-	for i := 0; i < batchWindow; i++ {
+	for i := 0; i < a.batchLimit(); i++ {
 		var id string
 		err := a.db.QueryRow(`SELECT id FROM jobs WHERE due IS NOT NULL AND phase!='waiting' AND due<=?
           AND json_extract(body,'$.RemoteID')!=''
@@ -207,19 +211,15 @@ func (a *App) reconcile() bool {
 			return i > 0
 		}
 		check(err, "storage")
-		a.process(a.get(id))
+		a.process(a.get(id), Plan{})
 	}
 	return true
 }
 
-func (a *App) process(j Job) bool {
-	var plan Plan
-	if j.Batch != "" {
-		var ok bool
-		plan, ok = a.admit(j)
-		if !ok {
-			return false
-		}
+func (a *App) process(j Job, plan Plan) {
+	if j.WaitSeconds == nil && j.Created > 0 && !j.Cancel && (j.Status == "pending" || j.Status == "waiting") {
+		wait := max(0, now()-j.Created)
+		j.WaitSeconds = &wait
 	}
 	delay := int64(5)
 	func() {
@@ -258,7 +258,6 @@ func (a *App) process(j Job) bool {
 	if !j.Active && (j.Status == "canceled" || j.Problem == "limit" || j.Problem == "http_413" || j.Problem == "http_422") {
 		os.Remove(a.input(j))
 	}
-	return true
 }
 func transient(code string) bool {
 	return slices.Contains([]string{"network", "http_503", "http_502", "http_504", "http_429", "stash"}, code)
@@ -289,8 +288,18 @@ func (a *App) advance(j *Job) {
 		path := a.input(*j)
 		if j.Status != "uploading" {
 			j.Status = "preparing"
+			j.ExtractSeconds, j.ExtractPercent = 0, nil
 			a.save(*j, now()+90)
 			a.extract(m, j, path)
+			if j.Mode != "translate" {
+				a.save(*j, now()+90)
+			}
+		}
+		// Only extraction runs in parallel. Recheck cancellation and file identity
+		// after waiting for another upload, before freezing the first request.
+		a.delivery.Lock()
+		defer a.delivery.Unlock()
+		if j.Status != "uploading" {
 			if a.get(j.ID).Cancel {
 				j.Status = "canceled"
 				j.Active = false
@@ -306,7 +315,10 @@ func (a *App) advance(j *Job) {
 			j.Status = "uploading"
 			a.save(*j, now()+90)
 		}
-		j.RemoteID = a.upload(j, path)
+		func() {
+			defer measure(&j.UploadSeconds)()
+			j.RemoteID = a.upload(j, path)
+		}()
 		j.Status = "queued"
 		a.save(*j, now()+5)
 		os.Remove(path)
@@ -322,6 +334,7 @@ func (a *App) advance(j *Job) {
 		var reply any
 		a.api("POST", route+"/retry", &reply)
 		j.Status = "queued"
+		j.RemoteSeconds, j.Stage, j.Percent = nil, "", nil
 		return
 	}
 	if j.Cancel && (r.Status == "queued" || r.Status == "running") {
@@ -330,6 +343,7 @@ func (a *App) advance(j *Job) {
 		j.Status = "canceling"
 		return
 	}
+	j.RemoteSeconds = r.StageSeconds
 	j.Status = r.Status
 	j.Stage = r.Stage
 	j.Percent = r.Progress.Percent

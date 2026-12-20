@@ -20,7 +20,10 @@ import (
 
 const maxSub = 16 << 20
 
-type File struct{ ID, Path string }
+type File struct {
+	ID, Path string
+	Duration float64
+}
 type Caption struct{ Name, Language, Format, Hash, State, Origin string }
 type Scene struct {
 	ID, Title, Code string
@@ -77,7 +80,7 @@ func (a *App) media(scene, file string, probe bool) Media {
 			General struct{ FFmpegPath, FFprobePath string }
 		}
 	}
-	a.gql(`query($id:ID!){findScene(id:$id){id title code files{id path} captions{language_code caption_type}} configuration{general{ffmpegPath ffprobePath}}}`, M{"id": scene}, &out)
+	a.gql(`query($id:ID!){findScene(id:$id){id title code files{id path duration} captions{language_code caption_type}} configuration{general{ffmpegPath ffprobePath}}}`, M{"id": scene}, &out)
 	m := Media{Scene: out.FindScene, FFmpeg: out.Configuration.General.FFmpegPath, Probe: out.Configuration.General.FFprobePath, Subs: []Caption{}}
 	for i, f := range m.Scene.Files {
 		if file == "" || file == f.ID {
@@ -222,9 +225,9 @@ func (a *App) extract(m Media, j *Job, path string) {
 	defer stop()
 	tmp := path + ".part"
 	defer os.Remove(tmp)
-	cmd := exec.CommandContext(ctx, m.FFmpeg, "-nostdin", "-loglevel", "error", "-y", "-i", m.File.Path, "-map", fmt.Sprintf("0:%d", j.Track), "-vn", "-sn", "-dn", "-map_metadata", "-1", "-ac", "1", "-ar", "16000", "-af", "aresample=async=1:first_pts=0", "-c:a", "flac", "-f", "flac", tmp)
+	cmd := exec.CommandContext(ctx, m.FFmpeg, "-nostdin", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y", "-i", m.File.Path, "-map", fmt.Sprintf("0:%d", j.Track), "-vn", "-sn", "-dn", "-map_metadata", "-1", "-ac", "1", "-ar", "16000", "-af", "aresample=async=1:first_pts=0", "-c:a", "flac", "-f", "flac", tmp)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
-	if err := cmd.Run(); err != nil {
+	if err := a.runExtraction(cmd, j, m.File.Duration); err != nil {
 		var space syscall.Statfs_t
 		if syscall.Statfs(filepath.Dir(path), &space) == nil && space.Bavail*uint64(space.Bsize) < 1<<20 {
 			fail("space")

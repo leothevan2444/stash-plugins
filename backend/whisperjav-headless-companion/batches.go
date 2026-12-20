@@ -252,11 +252,17 @@ func (a *App) retryBatch(id string) {
 const batchWindow = 3
 
 // Native workers handle new uploads and explicitly requested batch retries only.
-func (a *App) nextJob() string {
+func (a *App) batchLimit() int { return max(batchWindow, a.cfg.ExtractionConcurrency) }
+
+func (a *App) nextJob(selected ...string) string {
 	var id string
+	if selected == nil {
+		selected = []string{}
+	}
 	e := a.db.QueryRow(`SELECT id FROM jobs WHERE due IS NOT NULL AND phase!='waiting' AND due<=?
  AND coalesce(json_extract(body,'$.RemoteID'),'')=''
- ORDER BY cancel DESC, batch!='',due,rowid LIMIT 1`, now()).Scan(&id)
+ AND id NOT IN (SELECT value FROM json_each(?))
+ ORDER BY cancel DESC, batch!='',due,rowid LIMIT 1`, now(), encode(selected)).Scan(&id)
 	if e == nil {
 		return id
 	}
@@ -267,7 +273,7 @@ func (a *App) nextJob() string {
  FROM batches b WHERE paused='' AND EXISTS(SELECT 1 FROM jobs WHERE batch=b.id AND phase='waiting')
  AND (SELECT count(*) FROM jobs WHERE phase='active')<?
  AND NOT EXISTS(SELECT 1 FROM jobs WHERE phase='active' AND json_extract(body,'$.Failures')>0)
- ORDER BY turn,b.rowid LIMIT 1`, batchWindow).Scan(&id)
+ ORDER BY turn,b.rowid LIMIT 1`, a.batchLimit()).Scan(&id)
 	if e != sql.ErrNoRows {
 		check(e, "storage")
 	}

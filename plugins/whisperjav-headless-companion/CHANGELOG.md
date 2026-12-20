@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- Allow one to five parallel audio extractions per native task, with one by default.
+- Show live audio extraction progress and stage timings for single tasks and batch members.
+
 ## 0.5.0
 
 - Optionally generate original subtitles for newly added scenes through built-in background sync. Disabled by default.

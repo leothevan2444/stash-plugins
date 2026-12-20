@@ -57,12 +57,12 @@ def run(image):
                     self.send({'id': ident, 'status': 'running'})
                     return
                 if ident == '3':
-                    self.send({'id': ident, 'status': 'succeeded', 'artifacts': [
+                    self.send({'id': ident, 'status': 'succeeded', 'stage_seconds': {'queued': 1.5}, 'artifacts': [
                         {'id': 'orig', 'format': 'srt', 'language': 'ja', 'size': len(sample), 'role': 'original'},
                         {'id': 'trans', 'format': 'srt', 'language': 'fr', 'size': len(sample), 'role': 'translation'}]})
                     return
                 lang = 'ja' if ident == '1' or int(ident) > 4 else 'zh'
-                self.send({'id': ident, 'status': 'succeeded', 'artifacts': [
+                self.send({'id': ident, 'status': 'succeeded', 'stage_seconds': {'queued': 1.5}, 'artifacts': [
                     {'id': ident, 'format': 'srt', 'language': lang, 'size': len(sample),
                      'role': 'original' if lang == 'ja' else 'translation'}]})
 
@@ -207,6 +207,9 @@ def run(image):
             else:
                 raise AssertionError('remote job not persisted')
             snapshot = operation('jobs', {'Scene': item['id']})
+            initial = snapshot['Items'][0]
+            assert initial['ExtractPercent'] == 100 and initial['ExtractSeconds'] > 0
+            assert initial['WaitSeconds'] >= 0 and initial['UploadSeconds'] > 0
             assert snapshot['Configured'] and snapshot['Running'] and snapshot['Active'] == 1
             subprocess.run(['docker', 'restart', container], check=True, capture_output=True)
             for _ in range(60):
@@ -238,6 +241,9 @@ def run(image):
             wait_timer(False)
             assert not operation('sync.status')['Enabled']
             artifact = finish()
+            finished = operation('jobs')['Items'][0]
+            assert finished['RemoteSeconds']['queued'] == 1.5 and finished['SyncSeconds'] > 0
+            assert finished['ExtractSeconds'] == initial['ExtractSeconds']
             operation('resume')
             operation('scene.created')
             assert not operation('sync.status')['Running'] and len(uploads) == 1
@@ -255,6 +261,7 @@ def run(image):
             target.write_bytes(sample.replace(b'Synthetic', b'Existing'))
             operation('submit', payload)
             artifact = finish()
+            assert 'ExtractSeconds' not in operation('jobs')['Items'][0]
             assert artifact['State'] == 'conflict' and b'Existing' in target.read_bytes(), artifact
             assert uploads[1][0].endswith('/translate') and sample in uploads[1][2]
             assert b'filename="DEMO-123.srt"' in uploads[1][2] and b'"tags":["Stash"]' in uploads[1][2]
@@ -333,6 +340,10 @@ def run(image):
             assert draft['Total'] == 5, draft
             args.update(ID=draft['ID'], Mode='generate')
             assert operation('batch.preview', args)['Counts'] == {'generate': 4, 'covered': 1}
+            settings = operation('settings.get')['Settings']
+            assert settings['ExtractionConcurrency'] == 1
+            settings['ExtractionConcurrency'] = 3
+            operation('settings.save', {'Settings': settings})
             ready.clear()
             operation('batch.start', args)
             for _ in range(60):

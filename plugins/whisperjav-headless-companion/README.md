@@ -7,9 +7,15 @@ Process selected or filtered scenes from **Scenes**, or generate and translate s
 1. Install the plugin and refresh Stash. The package includes a Linux amd64/arm64 backend. Use Stash v0.31.1 or v0.32.0 with FFmpeg and FFprobe available to Stash.
 2. Open **Settings → Plugins**, expand **WhisperJAV Headless Companion** and select **Settings**. Use WhisperJAV Headless v0.7.0 or a compatible service that accepts task tags. Set the Headless base URL without `/api/v1`. It must be reachable **from Stash**. For containers on a common network, use the Headless service name and internal port. Loopback in a Stash container refers to that container.
 3. Enter the optional Headless API key and choose **Test connection**. The notification shows the file size limit for each upload and the number of translation providers advertised by Headless. It does not test those providers. Confirm address and key edits in their dialogs. Default selections save immediately. Changing the service address clears the old key. Select defaults from the capabilities offered by the service. Empty optional fields use Headless defaults.
-4. Give Stash write access to the intended video directory for automatic saving. The plugin creates and removes an empty temporary file beside the video before submitting a task. If creation fails, submission stops before audio extraction or upload. Keep the Stash configuration directory persistent and allow temporary space for one extracted audio file. Background sync is enabled by default.
+4. Give Stash write access to the intended video directory for automatic saving. The plugin creates and removes an empty temporary file beside the video before submitting a task. If creation fails, submission stops before audio extraction or upload. Keep the Stash configuration directory persistent and allow temporary space for each concurrent audio extraction and any pending upload retries. Background sync is enabled by default.
 
 Use a trusted Headless endpoint and a private network or HTTPS. Stash sends audio or subtitle text to Headless. New uploads include the fixed source tag `Stash` and use the studio code as the filename stem, falling back to `scene-<Stash scene ID>`. For example, `DEMO-123.flac` or `scene-42.vtt`. The plugin does not send the scene title, library tags or original file path in upload metadata. The local sidecar still uses the video basename. Translation can send subtitle text to its configured provider. Headless manages model availability, remote file retention and provider credentials.
+
+## Progress and timings
+
+While extracting audio, visible task lists show elapsed time and an estimated percentage based on the selected file's duration in Stash. The percentage stays below 100 until FFmpeg exits successfully. When duration is unavailable, only elapsed time is shown. Subtitle-only translation skips extraction.
+
+Open a task or expand **Stage timings** next to a scene in a batch. Local wait runs from creation to the first worker pickup, including any batch pause before pickup. Extraction covers the latest FFmpeg run. Upload and subtitle sync count time spent in those operations across retries, excluding idle time between checks. Headless reports completed stages for the current attempt, including queue time, transcription and translation. Missing measurements are omitted, including on older tasks. Stages can overlap and their sum does not measure end-to-end latency.
 
 ## Batch subtitles
 
@@ -34,7 +40,9 @@ Estimates use the Stash index and active jobs. Rescan externally added or remove
 - **Retry failed scenes** is available after processing ends. It excludes completed and skipped scenes. Delivery retries reuse existing results. Remote retries may incur provider charges. Review unresolved conflicts in the scene task history.
 - Check the service address, credentials and temporary storage if processing pauses unexpectedly. Restore the original service address before resuming. Temporary network failures back off automatically.
 
-The local queue persists in the plugin database. It prepares one upload at a time and admits up to three batch children across all batches, including remote processing and delivery. Interactive work can run between steps. Headless controls actual model concurrency. No extra scheduler is required.
+**Audio extraction concurrency** sets the maximum number of videos extracted together in a native task (1–5, default 1). Changes apply to the next group. Start with 1 on a single hard drive. Try 2 on SSDs or independent disks and compare the extraction times. Higher values require more CPU, disk bandwidth and temporary space. Use the plugin task list for per-video progress. Stash's native queue shows the worker status only.
+
+The local queue persists in the plugin database. Across all batches, the active scene limit is three or the extraction setting, whichever is higher, including remote processing and delivery. Workers yield to Stash between groups. Files upload one at a time. Subtitle-only translations skip extraction. Headless controls actual model concurrency. No extra scheduler is required.
 
 ## Scene workflow
 
