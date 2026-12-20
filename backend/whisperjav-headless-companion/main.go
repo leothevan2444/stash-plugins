@@ -58,6 +58,8 @@ type Request struct {
 	Payload   Payload
 }
 type App struct {
+	feed           *subscription
+	wake           chan struct{}
 	delivery       sync.Mutex
 	db             *sql.DB
 	dir, base, key string

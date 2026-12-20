@@ -96,7 +96,8 @@ func (a *App) save(j Job, next int64) {
 	if j.Active {
 		due = next
 	}
-	_, e := a.db.Exec("UPDATE jobs SET body=?,due=?,phase=? WHERE id=?", encode(j), due, phase(j), j.ID)
+	// Preserve a notification that arrived while the REST request was in flight.
+	_, e := a.db.Exec("UPDATE jobs SET body=?,due=CASE WHEN due=-1 AND ? IS NOT NULL THEN 0 ELSE ? END,phase=? WHERE id=?", encode(j), due, due, phase(j), j.ID)
 	check(e, "busy")
 }
 func (a *App) list(p Payload) M {
@@ -235,6 +236,9 @@ func (a *App) process(id string, plan Plan, remote bool) bool {
 	check(a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE id=? AND due IS NOT NULL AND due<=? AND phase!='waiting')`, id, now()).Scan(&eligible), "storage")
 	if !eligible {
 		return false
+	}
+	if remote {
+		a.exec("UPDATE jobs SET due=0 WHERE id=? AND due=-1", id)
 	}
 	j := a.get(id)
 	if remote && j.RemoteID == "" {

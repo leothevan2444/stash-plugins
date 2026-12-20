@@ -124,9 +124,10 @@ func runTimer() {
 	if err != nil {
 		return
 	}
-	a := &App{dir: in.Dir, base: in.Base, cookie: in.Cookie}
+	a := &App{wake: make(chan struct{}, 1), dir: in.Dir, base: in.Base, cookie: in.Cookie}
 	a.open()
 	defer a.db.Close()
+	defer a.stopStream()
 	a.set("timer_last", "0")
 	var next time.Time
 	failures := 0
@@ -156,7 +157,13 @@ func runTimer() {
 			}
 			next = time.Now().Add(delay)
 		}
-		time.Sleep(time.Second)
+		select {
+		case <-a.wake:
+			if failures == 0 {
+				next = time.Now()
+			}
+		case <-time.After(time.Second):
+		}
 		if failures == 0 && time.Until(next) > 5*time.Second && a.hasWork() {
 			next = time.Now()
 		}
@@ -180,6 +187,7 @@ func (a *App) timerTick() (keep, healthy bool) {
 		if p.ID == plugin && p.Enabled && a.timerEnabled() {
 			// The service outlives individual settings edits and credential changes.
 			a.loadSettings()
+			a.updateStream()
 			a.syncProgress()
 			a.importScenes()
 			a.set("timer_last", strconv.FormatInt(now(), 10))
