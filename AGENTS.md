@@ -20,7 +20,7 @@ Communicate with the user in Chinese. Write new repository documentation, code c
 | `plugins/moji-companion/` | UI-only Stash performer subscription, check status and navigation integration with Moji. |
 | `backend/metadata-translator/` | Go provider integration, persistent translations, logical jobs and bounded native workers. |
 | `plugins/whisperjav-headless-companion/` | Scene subtitle actions, tasks, settings and Raw Plugin launcher. |
-| `backend/whisperjav-headless-companion/` | Audio extraction, Headless requests, sidecars, recovery and Stash-only timer. |
+| `backend/whisperjav-headless-companion/` | Audio extraction, Headless SSE and REST sync, sidecars and service recovery. |
 | `scripts/plugins.py` | Manifest validation, package generation and version/checksum handling. |
 | `scripts/build_metadata_translator.py` | Static Linux amd64/arm64 backend builds. |
 | `scripts/update_local_plugins.py` | Native reload/update of local development and acceptance instances. |

@@ -82,7 +82,19 @@ Stopping background sync leaves newly added IDs waiting until restart. Disabling
 
 ## Background sync
 
-The built-in Linux service checks every 30 seconds when idle and about every five seconds while work is pending and continues after the browser closes. No additional deployment is needed. After installing the plugin, refresh Stash to load the UI. The service starts automatically on that first load. Opening the plugin settings or submitting a task also checks the service. **Stop** in the plugin settings persists across restarts. Choose **Start** to enable it again. Stopping background checks leaves tasks intact. Open task views can still check active work.
+The built-in Linux service continues after the browser closes. It needs no inbound port, Webhook target or extra container. After installing the plugin, refresh Stash to load the UI. The service starts automatically on that first load. Opening the plugin settings or submitting a task also checks the service. **Stop** in the plugin settings persists across restarts. Choose **Start** to enable it again. Stopping background checks leaves tasks intact. Task views show the last locally recorded state while background sync is stopped.
+
+The status in **Settings → Built-in background sync** shows the current mode.
+
+| Mode | Behavior |
+| --- | --- |
+| Live sync | With Headless v0.13.0 or a compatible event stream, the service opens one outbound SSE connection for active jobs. Progress updates come from events. Transitions trigger a task detail check, with a periodic check about once a minute. |
+| Periodic sync | While connecting, after a disconnect or with an older server, the service checks active jobs via REST about every five seconds. It retries the stream automatically. |
+| Standby | No remote work needs updates. The service closes an idle connection after about a minute and continues checking for local work. |
+
+The connection uses the same service address and optional API key as other Headless requests. If a reverse proxy delays events, disable buffering for `/api/v1/events` and allow read timeouts longer than the 15-second heartbeat. On reconnect the service resumes with its saved cursor and refreshes unfinished tasks, including progress samples that cannot be replayed. If a task is removed from Headless, saved local subtitles remain available.
+
+Visible task views refresh local data about every four seconds for lists, two seconds for details and one second during extraction. Hidden tabs pause these refreshes. Headless does not send events directly to the browser.
 
 Stash v0.31.1 and v0.32.0 provide no plugin installation or startup hook. After a restart the first UI load, return to a visible page, browser reconnection or newly created scene can restore the service. If none of these events occurs, work may wait. Expand the hook summary below **Generate subtitles for newly added scenes** in the plugin’s **Settings** tab to see the trigger. The scene creation hook checks whether the service needs to start and records the scene ID only when automatic generation is enabled. The service handles all media work. Multiple triggers share a nonblocking process lock.
 
@@ -92,4 +104,4 @@ The service keeps the Stash plugin session in memory and exits when the plugin i
 
 The plugin stores settings (including the API key), job history, temporary uploads, cached artifacts and backups under `plugin-data/whisperjav-headless-companion/` in the actual Stash configuration directory. Protect this directory like the Stash configuration. Backups use the SHA-256 of the original bytes and file extension. They are retained until manually removed. A changed server or media identity blocks unsafe recovery. Restore the original server address before retrying its tasks.
 
-Native workers handle input preparation and upload. The built-in service and open task views check remote progress and delivery directly. Progress checks do not enqueue native tasks. Stash still lists explicit **Sync progress** actions and scans of saved subtitles. One active task is allowed per media file.
+Native workers handle input preparation and upload. The built-in service handles remote updates and delivery independently of extraction on other files. Progress checks do not enqueue native tasks. Stash still lists explicit **Sync progress** actions and scans of saved subtitles. One active task is allowed per media file.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Subscribe to Headless v0.13.0 task events automatically, with cursor recovery, periodic reconciliation and polling fallback.
+- Keep remote updates and subtitle delivery running during unrelated audio extractions.
+- Show the active sync mode, remote pauses and removed tasks. Task views only refresh local progress.
+
 ## 0.6.0
 
 - Allow one to five parallel audio extractions per native task, with one by default.

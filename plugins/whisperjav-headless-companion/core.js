@@ -25,6 +25,7 @@
     network: ['Cannot reach Headless from Stash. Check the address and network.', 'Stash 无法连接 Headless，请检查地址及网络。'],
     http_401: ['Check the Headless API key.', '请检查 Headless API Key。'],
     http_403: ['Access denied.', '访问被拒绝。'],
+    remote_missing: ['The remote task is unavailable. Saved subtitles were kept.', '远端任务已不可用，已保存的字幕不受影响。'],
     http_404: ['Endpoint, task or artifact unavailable. Check the address and retention.', '接口、任务或字幕产物不存在，请检查地址和保留期限。'],
     http_409: ['The task state or submission has changed.', '任务状态或提交内容已变化。'],
     http_410: ['The remote artifact has expired.', '远端字幕已过期。'],
@@ -113,29 +114,25 @@
   }
   const listeners = new Set();
   function notify() { listeners.forEach(fn => fn()); }
-  function useRead(operation, payload = {}, poll = false, revision = 0) {
+  function useRead(operation, payload = {}, poll = 0, revision = 0) {
     const [data, set] = React.useState(null), [error, setError] = React.useState('');
     const key = JSON.stringify(payload);
     React.useEffect(() => {
-      let generation = 0, timer, nextSync = 0;
+      let generation = 0, timer;
       setError('');
       async function load() {
         clearTimeout(timer);
         const ticket = ++generation;
+        if (poll && document.hidden) return;
         try {
           const result = await rpc(operation, JSON.parse(key));
           if (ticket !== generation) return;
           set(result); setError('');
           if (poll && result.Active) {
-            // Refresh local FFmpeg samples without increasing remote sync frequency.
-            const visible = !document.hidden;
-            const extracting = visible && result.Items?.some(j =>
+            // Read the local snapshot only. The background service owns Headless traffic.
+            const extracting = result.Items?.some(j =>
               j.Active && !j.Cancel && j.Status === 'preparing' && j.ExtractPercent !== 100 && j.Mode !== 'translate');
-            if (visible && Date.now() >= nextSync) {
-              nextSync = Date.now() + 5000;
-              await rpc('sync');
-            }
-            if (ticket === generation) timer = setTimeout(load, extracting ? 1000 : 5000);
+            timer = setTimeout(load, extracting ? 1000 : poll);
           }
         } catch (e) {
           if (ticket === generation) {
@@ -144,8 +141,14 @@
           }
         }
       }
+      if (poll) document.addEventListener('visibilitychange',load);
       listeners.add(load); void load();
-      return () => { generation++; listeners.delete(load); clearTimeout(timer); };
+      return () => {
+        generation++;
+        listeners.delete(load);
+        clearTimeout(timer);
+        if (poll) document.removeEventListener('visibilitychange',load);
+      };
     }, [key, operation, poll, revision]);
     return [data, error];
   }

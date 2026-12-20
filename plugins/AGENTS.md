@@ -39,7 +39,7 @@ Keep new feature logic in the responsible module. Extract shared helpers when th
 
 ## Product behavior to preserve
 
-WhisperJAV Headless Companion restores its built-in service on UI activity and scene creation. Keep recovery triggers lightweight and coalesced. Preserve manual stops, the native synchronization task identity and the separation between work history and subtitle sources.
+WhisperJAV Headless Companion restores its built-in service on UI activity and scene creation. Keep recovery triggers lightweight and coalesced. Task views read local snapshots. The built-in service owns SSE, fallback polling and delivery. Preserve manual stops, the native synchronization task identity and the separation between work history and subtitle sources.
 
 JAV Enhancer is read-only and activates on a non-empty native `code`; it does not scrape, infer a code from a filename or require StashBox membership. Keep its selection/hover/rating-ribbon behavior as documented in [its README](jav-enhancer/README.md), including the same cards on the home page. Grid and wall performer lists use English commas, one-line truncation and links; do not reintroduce the wall's old two-name/`+N` restriction.
 

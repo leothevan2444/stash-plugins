@@ -59,12 +59,19 @@
       !s.Enabled ? (s.Running ? t('Stopping','正在停止') : t('Stopped','已停止')) :
       s.Healthy ? t('Running','正常运行') : !s.Running ? t('Interrupted','已中断') :
       s.Internal ? t('Check overdue','检查超时') : t('Starting','正在启动');
+    const modes = {
+      live: [t('Live sync','实时同步'), t('Receiving task events from Headless via SSE.','正在通过 SSE 接收 Headless 任务事件。')],
+      polling: [t('Periodic sync','定时同步'), t('Checking tasks via REST while live updates are unavailable.','实时更新暂不可用，正在通过 REST 定期检查任务。')],
+      idle: [t('Standby','待命'), t('No remote tasks need updates.','当前没有需要同步的远端任务。')],
+    };
+    const mode = s.Enabled && s.Healthy && modes[s.Mode];
     const last = t('Last check','最近检查');
     return h(React.Fragment,null,
       h(api.components.Setting, {
         id: 'wj-setting-background', heading: t('Built-in background sync','内置后台同步服务'),
         subHeading: h(React.Fragment,null,
-          h('span',{role:'status',className:s.Healthy?'text-success':s.Enabled?'text-warning':'text-muted'},state),
+          h('span',{role:'status',title:mode ? mode[1] : undefined,className:s.Healthy?'text-success':s.Enabled?'text-warning':'text-muted'},
+            state,mode && ' · '+mode[0]),
           s.ImportProblem && h('div',{className:'text-warning'},t('New scenes are waiting. ','新影片正在等待处理。'),message(s.ImportProblem,t)),
           s.Internal > 0 && ' · ' + last + ' ' + new Date(s.Internal*1000).toLocaleString(),
           h('div',null,t('Sync starts automatically and continues after the browser closes. After a restart, opening Stash or adding a scene can resume it. If you stop it here, it stays off until you start it again.',

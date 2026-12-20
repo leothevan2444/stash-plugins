@@ -59,6 +59,8 @@
         j.ExtractSeconds != null && t('Elapsed ','已用时 ') + elapsed(j.ExtractSeconds,t)
       ].filter(Boolean).join(' · ');
     }
+    if (j.Problem === 'remote_missing') return t('Remote task unavailable','远端任务不可用');
+    if (j.Held && !j.Cancel && j.Active && j.Status === 'queued') return label('paused',t);
     let text = j.Cancel && j.Active ? 'canceling' : j.Status;
     if (j.Batch && !j.Active && !['skipped','canceled'].includes(j.Status)) {
       text = j.Cancel ? 'canceled' : j.Status==='succeeded' && !j.Problem && j.Artifacts?.length &&
@@ -68,19 +70,24 @@
   }
   function useJobs(scene) {
     const [page, setPage] = React.useState(1);
-    const [list, error] = useRead('jobs', { Scene: scene, Page: page }, true);
+    const [detail,setDetail] = React.useState(false);
+    const [list, error] = useRead('jobs', { Scene: scene, Page: page }, detail ? 2000 : 4000);
     React.useEffect(() => {
       if (list && page > 1 && !list.Items.length) setPage(Math.max(1,Math.ceil(list.Total/20)));
     },[list]);
-    return { list, page, setPage, error, scene };
+    return { list, page, setPage, error, scene, setDetail };
   }
   function ManagerTasks() {
     return h(Tasks, useJobs());
   }
-  function Tasks({ scene, page, setPage, list, error }) {
+  function Tasks({ scene, page, setPage, list, error, setDetail }) {
     const t = useText(), action = useAction();
     const [selected, select] = React.useState('');
     const rows = list?.Items || [], job = rows.find(j => j.ID === selected);
+    React.useEffect(() => {
+      setDetail(!!selected && !selected.startsWith('batch:') && !job?.Group);
+      return () => setDetail(false);
+    }, [selected,job?.Group,setDetail]);
     const pages = Math.max(1, Math.ceil((list?.Total || 0)/20));
     function invoke(op, payload, question) {
       if (question && !window.confirm(question)) return;

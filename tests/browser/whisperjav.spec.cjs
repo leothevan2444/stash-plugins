@@ -17,7 +17,7 @@ for (const zh of [false,true]) test('WhisperJAV native scene and task controls '
   await mockLibrary(page, { withWhisper:true, reversePlugins:zh, interfaceLanguage:zh?'zh-CN':'en-GB' });
   let settings = { URL:'http://headless.test', Defaults:{Format:'srt'} };
   let configured = false, failTest = false;
-  let sync = { Enabled:true, Running:true, Healthy:true, Internal:123456 };
+  let sync = { Enabled:true, Running:true, Healthy:true, Mode:"live", Internal:123456 };
   const jobs = [];
   let releaseProbe, releaseTasks;
   const slowProbe = new Promise(resolve=>{releaseProbe=resolve;});
@@ -192,7 +192,9 @@ for (const zh of [false,true]) test('WhisperJAV native scene and task controls '
     await expect(pager.getByRole('button',{name:'Next page'})).toBeDisabled();
   }
   await manager.getByText(zh?'设置':'Settings',{exact:true}).click();
-  await expect(manager.locator('#wj-setting-background')).toContainText(zh?'正常运行':'Running');
+  const background=manager.locator('#wj-setting-background');
+  await expect(background).toContainText(zh?'正常运行 · 实时同步':'Running · Live sync');
+  await expect(background.getByRole('status')).toHaveAttribute('title',/SSE/);
   const concurrency=manager.getByLabel(zh?'音频提取并发数':'Audio extraction concurrency',{exact:true});
   await expect(concurrency).toHaveValue('1');
   await expect(concurrency.locator('option')).toHaveText(['1','2','3','4','5']);
@@ -249,11 +251,15 @@ for (const zh of [false,true]) test('WhisperJAV native scene and task controls '
   await expect(toast).toContainText('2048 MiB');
   await expect(manager).not.toContainText('2048 MiB');
   const checks = calls.filter(op=>op==='test').length;
+  sync.Mode='polling';
   await manager.getByText(zh?'任务':'Tasks',{exact:true}).click();
   await expect(hook).toHaveCount(0);
   await manager.getByText(zh?'设置':'Settings',{exact:true}).click();
   await expect(manager.locator('#wj-setting-Format select')).toBeEnabled();
   await expect(concurrency).toHaveValue('5');
+  await expect(background).toContainText(zh?'定时同步':'Periodic sync');
+  await expect(background.getByRole('status')).toHaveAttribute('title',/REST/);
+  expect(calls).not.toContain('sync');
   expect(calls.filter(op=>op==='test')).toHaveLength(checks);
   failTest = true;
   await manager.getByRole('button',{name:zh?'测试连接':'Test connection',exact:true}).click();
@@ -273,10 +279,10 @@ for (const zh of [false,true]) test('WhisperJAV native scene and task controls '
     }
     await expect(manager).not.toContainText('synthetic-key');
     for (const healthy of [true,false]) {
-      sync = { ...sync, Healthy: healthy };
+      sync = { ...sync, Mode:"idle", Healthy: healthy };
       await manager.getByText('Tasks',{exact:true}).click();
       await manager.getByText('Settings',{exact:true}).click();
-      await expect(manager.locator('#wj-setting-background')).toContainText(healthy ? 'Running' : 'Check overdue');
+      await expect(manager.locator('#wj-setting-background')).toContainText(healthy ? 'Running · Standby' : 'Check overdue');
     }
   }
   expect(calls.filter(x=>x==='scene')).toHaveLength(1);

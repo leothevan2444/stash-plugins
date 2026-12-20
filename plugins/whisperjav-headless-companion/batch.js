@@ -113,7 +113,7 @@
   function BatchDetails({id,close}) {
     const t = useText(), action = useAction();
     const [page,go] = React.useState(1), [state,filter] = React.useState('');
-    const [data,error] = useRead('batch.details',{ID:id,State:state,Page:page},true);
+    const [data,error] = useRead('batch.details',{ID:id,State:state,Page:page},2000);
     const b = data?.Summary;
     const count = state ? b?.Counts[state] || 0 : b?.Total;
     const pages = Math.max(1,Math.ceil((count || 0)/20));

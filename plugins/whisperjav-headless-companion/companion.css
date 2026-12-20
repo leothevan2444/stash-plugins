@@ -14,7 +14,6 @@
 .wj-settings .setting > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 .wj-settings .setting > div:last-child { min-width: 0; }
 .wj-settings .input-control { max-width: 100%; }
-#wj-setting-background [role=status] { white-space: nowrap; }
 .wj-settings fieldset .setting > div:last-child,
 #wj-setting-background > div:last-child,
 #wj-setting-extraction > div:last-child { flex: 0 0 auto; }
