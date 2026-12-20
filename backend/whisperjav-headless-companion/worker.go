@@ -47,8 +47,7 @@ func (a *App) runWork(work []workItem) bool {
 		return false
 	}
 	if len(work) == 1 {
-		a.process(work[0].job, work[0].plan)
-		return true
+		return a.process(work[0].job.ID, work[0].plan, false)
 	}
 	// Job failures are recorded by process. Propagate unexpected storage errors
 	// to the native caller only after all siblings have released their resources.
@@ -56,7 +55,7 @@ func (a *App) runWork(work []workItem) bool {
 	for _, item := range work {
 		go func() {
 			defer func() { done <- recover() }()
-			a.process(item.job, item.plan)
+			a.process(item.job.ID, item.plan, false)
 		}()
 	}
 	var first any

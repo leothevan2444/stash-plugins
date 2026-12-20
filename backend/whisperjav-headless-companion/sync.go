@@ -12,7 +12,17 @@ var langCode = regexp.MustCompile("^[a-z]{2,3}$")
 func (a *App) cache(job, artifact string) string {
 	return filepath.Join(a.dir, "artifacts", job+"-"+artifact)
 }
-func (a *App) syncOne(j *Job, x *Artifact, replace bool) {
+func (a *App) syncOne(j *Job, x *Artifact, replace bool) bool {
+	release := a.tryLock(lockKey("file", j.File))
+	if release == nil {
+		return false
+	}
+	defer release()
+	a.deliverArtifact(j, x, replace)
+	return true
+}
+
+func (a *App) deliverArtifact(j *Job, x *Artifact, replace bool) {
 	defer measure(&j.SyncSeconds)()
 	defer func() {
 		if e := recover(); e != nil {

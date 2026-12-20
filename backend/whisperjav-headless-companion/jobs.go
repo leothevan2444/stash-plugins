@@ -134,7 +134,11 @@ func (a *App) list(p Payload) M {
 	return result
 }
 
-// Reserve one native upload under the same lock used by progress checks.
+// Bound the number of lock files even when history is cleared. A hash collision
+// only postpones the other operation until the next pass.
+func lockKey(kind, id string) string { return kind + "-" + digest([]byte(id))[:3] }
+
+// Reserve native uploads independently from remote progress and delivery.
 // Release the lock before asking Stash to start the worker.
 func (a *App) reserveUpload() (Job, bool) {
 	release := a.tryLock("worker")
@@ -183,40 +187,59 @@ func (a *App) worker() any {
 }
 
 // Reconcile already submitted jobs without adding entries to Stash's task history.
-// A pending native worker takes precedence over a new reconciliation pass.
+
 func (a *App) syncProgress() bool {
 	worked := a.reconcile()
 	return a.dispatch() || worked
 }
 
 func (a *App) reconcile() bool {
-	release := a.tryLock("worker")
+	release := a.tryLock("reconcile")
 	if release == nil {
 		return false
 	}
 	defer release()
-	var queued bool
-	check(a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM kv WHERE k='dispatch' AND CAST(v AS INTEGER)>?)", now()).Scan(&queued), "storage")
-	if queued {
-		return false
-	}
-	// Bound work per pass and use one cutoff so a slow response cannot cause a second check.
-	cutoff := now()
-	for i := 0; i < a.batchLimit(); i++ {
+	// Close the cursor before work: the process has one SQLite connection.
+	rows, err := a.db.Query(`SELECT id FROM jobs WHERE due IS NOT NULL AND phase!='waiting' AND due<=?
+ AND json_extract(body,'$.RemoteID')!='' ORDER BY cancel DESC,due,rowid LIMIT ?`, now(), a.batchLimit()*2)
+	check(err, "storage")
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
 		var id string
-		err := a.db.QueryRow(`SELECT id FROM jobs WHERE due IS NOT NULL AND phase!='waiting' AND due<=?
-          AND json_extract(body,'$.RemoteID')!=''
-          ORDER BY cancel DESC, due,rowid LIMIT 1`, cutoff).Scan(&id)
-		if err == sql.ErrNoRows {
-			return i > 0
-		}
-		check(err, "storage")
-		a.process(a.get(id), Plan{})
+		check(rows.Scan(&id), "storage")
+		ids = append(ids, id)
 	}
-	return true
+	check(rows.Err(), "storage")
+	rows.Close()
+	count := 0
+	for _, id := range ids {
+		if a.process(id, Plan{}, true) {
+			count++
+		}
+		if count >= a.batchLimit() {
+			break
+		}
+	}
+	return count > 0
 }
 
-func (a *App) process(j Job, plan Plan) {
+func (a *App) process(id string, plan Plan, remote bool) bool {
+	release := a.tryLock(lockKey("job", id))
+	if release == nil {
+		return false
+	}
+	defer release()
+	// A worker may have completed this item since selection.
+	var eligible bool
+	check(a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE id=? AND due IS NOT NULL AND due<=? AND phase!='waiting')`, id, now()).Scan(&eligible), "storage")
+	if !eligible {
+		return false
+	}
+	j := a.get(id)
+	if remote && j.RemoteID == "" {
+		return false
+	}
 	if j.WaitSeconds == nil && j.Created > 0 && !j.Cancel && (j.Status == "pending" || j.Status == "waiting") {
 		wait := max(0, now()-j.Created)
 		j.WaitSeconds = &wait
@@ -258,6 +281,7 @@ func (a *App) process(j Job, plan Plan) {
 	if !j.Active && (j.Status == "canceled" || j.Problem == "limit" || j.Problem == "http_413" || j.Problem == "http_422") {
 		os.Remove(a.input(j))
 	}
+	return true
 }
 func transient(code string) bool {
 	return slices.Contains([]string{"network", "http_503", "http_502", "http_504", "http_429", "stash"}, code)
@@ -384,7 +408,10 @@ func (a *App) syncArtifacts(j *Job) {
 	for i := range j.Artifacts {
 		x := &j.Artifacts[i]
 		if x.State == "pending" || x.State == "scanning" {
-			a.syncOne(j, x, false)
+			if !a.syncOne(j, x, false) {
+				j.Active = true
+				continue
+			}
 		}
 		if transient(x.Problem) {
 			x.Attempts++
@@ -416,8 +443,9 @@ func (a *App) action(op string, p Payload) any {
 			a.kick()
 		}
 	}()
-	defer a.lock("worker")()
 	if op == "clear" {
+		defer a.lock("worker")()
+		defer a.lock("reconcile")()
 		if !p.Confirm {
 			fail("confirm")
 		}
@@ -436,6 +464,7 @@ func (a *App) action(op string, p Payload) any {
 		check(rows.Err(), "storage")
 		return true
 	}
+	defer a.lock(lockKey("job", p.ID))()
 	j := a.get(p.ID)
 	if j.Batch != "" && op == "retry" {
 		fail("batch_retry")
@@ -481,7 +510,9 @@ func (a *App) action(op string, p Payload) any {
 				fail("confirm")
 			}
 			x.Attempts = 0
-			a.syncOne(&j, x, op == "replace")
+			if !a.syncOne(&j, x, op == "replace") {
+				fail("busy")
+			}
 			if x.State == "scanning" {
 				j.Active = true
 			}

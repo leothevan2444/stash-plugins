@@ -112,7 +112,10 @@ func rewrite(data []byte, lines []Line, edits []Edit) []byte {
 
 func (a *App) subtitles(p Payload, save bool) any {
 	if save {
-		defer a.lock("worker")()
+		if p.File == "" {
+			p.File = a.media(p.Scene, "", false).File.ID
+		}
+		defer a.lock(lockKey("file", p.File))()
 	}
 	m := a.media(p.Scene, p.File, false)
 	c := m.sub(p.Source, p.Hash)

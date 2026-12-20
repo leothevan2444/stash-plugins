@@ -154,3 +154,27 @@ echo fLaC > "$path"
 		}
 	}
 }
+
+func TestIndependentReconciliation(t *testing.T) {
+	a := testApp(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"id":%q,"status":"running","progress":{"percent":71}}`, filepath.Base(r.URL.Path))
+	}))
+	defer server.Close()
+	a.cfg.URL = server.URL
+	for _, id := range []string{"busy", "free"} {
+		j := Job{ID: id, RemoteID: id, File: id, Server: server.URL, Status: "queued", Active: true}
+		a.exec("INSERT INTO jobs(id,file,due,body) VALUES(?,?,0,?)", id, id, encode(j))
+	}
+	defer a.lock("worker")()
+	a.set("dispatch", fmt.Sprint(now()+90))
+	defer a.lock(lockKey("job", "busy"))()
+	if !a.reconcile() || a.get("busy").Percent != nil || a.get("free").Percent == nil {
+		t.Fatal("upload or unrelated job blocked remote progress")
+	}
+	j := a.get("free")
+	defer a.lock(lockKey("file", j.File))()
+	if a.syncOne(&j, &Artifact{}, false) {
+		t.Fatal("write raced an edit")
+	}
+}

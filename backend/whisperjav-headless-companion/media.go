@@ -187,7 +187,10 @@ func (a *App) backup(data []byte, c Caption) {
 }
 func (a *App) manage(p Payload, op string) any {
 	if op == "delete" {
-		defer a.lock("worker")()
+		if p.File == "" {
+			p.File = a.media(p.Scene, "", false).File.ID
+		}
+		defer a.lock(lockKey("file", p.File))()
 	}
 	m := a.media(p.Scene, p.File, false)
 	c := m.sub(p.Source, p.Hash)
