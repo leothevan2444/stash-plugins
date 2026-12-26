@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- Show tag translations in filter candidates, included and excluded selections, and applied criteria. Keep native search and saved filter values unchanged.
+- Hide the informational hook summary while retaining both automatic translation switches.
+
 ## 0.7.0
 
 - Translate shared tag names by default and optional descriptions in scene links, tag grids, tables and detail pages.

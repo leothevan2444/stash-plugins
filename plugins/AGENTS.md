@@ -19,7 +19,7 @@ This guide supplements [the root instructions](../AGENTS.md). Read [adopted desi
 | JAV scene headings, browser titles / registration | `jav-enhancer/scene-details.*`, `document-title.js`, `settings.js`, `jav-enhancer.js` |
 | Translator registration and RPC | `metadata-translator/metadata-translator.js` |
 | Translator locale/hash/store subscription | `locale.js`, `store.js`, `revision.js` |
-| Translator read-only display adapters | `presentation.js`, `tags.js` |
+| Translator read-only display adapters | `presentation.js`, `tags.js`, `tag-filters.js` |
 | Translator native job events, synchronization/recovery | `events.js`, `sync.js`, `recovery.js` |
 | Translator native queue rows | `queue-presentation.js` |
 | Translator actions/settings/manager | `controls.js` |
@@ -34,7 +34,7 @@ Keep new feature logic in the responsible module. Extract shared helpers when th
 - v0.31.1 hosts React 17; v0.32.0 hosts React 18. Use `revision.js` for Translator subscriptions rather than directly assuming `useSyncExternalStore` exists. Never mutate host React exports.
 - Do not infer patch support solely from `PluginApi.components`: native components load lazily and patch points need not appear there. Registering a patch name does not prove its callback executes.
 - Preserve incoming native/other-plugin elements, links, focus, keyboard/touch/Shift selection and mounted media nodes. Constrain CSS to plugin-owned classes/regions; inherit theme colors and native typography where possible.
-- Native DOM observation/portals are an existing narrow exception for queue rows in `queue-presentation.js`, where no direct patch point exists. Keep original descriptions/tokens and native stop/status/progress controls, and restore owned DOM/classes on cleanup. Do not generalize this into settings-page DOM injection.
+- Native DOM observation/portals are an existing narrow exception for queue rows in `queue-presentation.js`, where no direct patch point exists. Keep original descriptions/tokens and native stop/status/progress controls, and restore owned DOM/classes on cleanup. Filter pickers also lack a row patch point. Scope their observers to the sidebar and filter dialog, and preserve native labels and click handlers. Do not generalize this into settings-page DOM injection.
 - Capability registries and broad per-feature error boundaries in [the compatibility document](../docs/plugin-compatibility.md) remain proposals. Do not claim they already exist or implement that separate architecture incidentally.
 
 ## Product behavior to preserve

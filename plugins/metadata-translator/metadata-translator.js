@@ -25,8 +25,9 @@
   const controls = modules.createControls(context); Object.assign(context, controls);
   modules.installPresentation(context);
   modules.installTags?.(context);
+  modules.installTagFilters?.(context);
   api.patch.after('MainNavBar.UtilityItems', (_props, ...rest) => h(React.Fragment, null, h(controls.TaskEventsBridge), h(context.TagHeader), h(QueuePresentation), h(controls.Toolbar), rest.at(-1)));
-  api.patch.after('PluginSettings', (props, ...rest) => props.pluginID === 'metadata-translator' ? h(controls.Manager,{hooksRow:props.mtHooksRow}) : rest.at(-1));
+  api.patch.after('PluginSettings', (props, ...rest) => props.pluginID === 'metadata-translator' ? h(controls.Manager) : rest.at(-1));
   for (const component of ['FilteredSceneList', 'FilteredTagList']) api.patch.after(component, (props, ...rest) => {
     function visit(node) {
       if (!React.isValidElement(node)) return node;
@@ -52,8 +53,7 @@
       const [heading] = React.Children.toArray(column?.props?.children);
       return heading?.props?.children?.props?.id === 'config.plugins.hooks';
     });
-    const children = hooksRow ? items.filter(node => node !== hooksRow).map(node =>
-      node === own ? React.cloneElement(node, { mtHooksRow: hooksRow }) : node) : props.children;
+    const children = hooksRow ? items.filter(node => node !== hooksRow) : props.children;
     return [{ ...props, children, collapsible: true, collapsedDefault: root.location?.hash !== '#metadata-translator', settingProps: { ...props.settingProps, id: 'metadata-translator' } }, ...rest];
   });
 })(globalThis);

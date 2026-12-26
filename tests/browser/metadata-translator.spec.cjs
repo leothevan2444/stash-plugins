@@ -303,9 +303,9 @@ test('native management layout exposes task state, details and grouped service s
   await expect(manager.locator('fieldset')).toHaveCount(3);
   const intake = manager.getByRole('switch',{name:'Translate newly added scenes'});
   await expect(intake).not.toBeChecked();
-  const hooks = manager.locator('#mt-setting-translate_tags_on_create + .setting');
-  await expect(hooks).toContainText('Translate new scenes');
-  await expect(hooks).toContainText('Translate new tags');
+  for (const label of ['Translate new scenes', 'Translate new tags']) {
+    await expect(page.locator('#metadata-translator').getByText(label, { exact: true })).toHaveCount(0);
+  }
   await expect(manager.getByRole('switch', { name: 'Translate newly created tags' })).not.toBeChecked();
   await expect(manager.locator('#mt-setting-fields')).toContainText('Scene translation fields');
   await expect(manager.locator('#mt-setting-tag-fields')).toContainText('Tag translation fields');
@@ -1873,4 +1873,49 @@ test('shared tag translations preserve links, detail actions and original edits'
   await page.getByRole('dialog').getByText('Cancel').click();
   await page.locator('.tag-head').getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(page.locator('input[value="Synthetic category"]')).toBeVisible();
+});
+
+test('native tag filters translate presentation without changing selections', async ({ page }) => {
+  const tag = { __typename: 'Tag', id: '87', name: 'Original tag', sort_name: null, aliases: [], image_path: '', stash_ids: [] };
+  await translator(page, { config: { tag_fields: ['name'] } });
+  await page.route('**/graphql', async route => {
+    const { query } = route.request().postDataJSON();
+    if (/\bfindTags\s*\(/.test(query)) return route.fulfill({ json: { data: { findTags: { __typename: 'FindTagsResultType', count: 1, tags: [tag] } } } });
+    return route.fallback();
+  });
+  await page.goto('/scenes?disp=0');
+  await expect(toggle(page)).toBeVisible();
+  await toggle(page).click();
+  const sidebar = page.locator('.sidebar-list-filter').filter({ has: page.getByRole('button', { name: 'Tags', exact: true }) });
+  const section = sidebar.locator('.collapse-button');
+  await expect(section).toBeAttached();
+  if (await page.locator('.sidebar-pane.hide-sidebar').count()) await page.locator('.sidebar-toggle-button').click();
+  await expect(section).toBeInViewport();
+  await section.click();
+  const candidate = sidebar.locator('.unselected-object:not(.modifier-object)').filter({ hasText: tag.name }).first();
+  await expect(candidate).toBeVisible();
+  await expect(candidate.locator('.mt-filter-name')).toContainText('Translated tag');
+  await candidate.locator('a').click();
+  await expect(sidebar.locator('.selected-object .mt-filter-name')).toHaveText('Translated tag');
+  await expect(page.locator('.filter-tags')).toContainText('Translated tag');
+  await toggle(page).click();
+  await expect(page.locator('.filter-tags')).toContainText(tag.name);
+  await toggle(page).click();
+  const applied = page.locator('.filter-tags .tag-item').filter({ hasText: 'Translated tag' }).first();
+  await applied.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('[data-type="tags"] .selected-object .mt-filter-name')).toHaveAttribute('title', tag.name);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await applied.locator('button').click();
+  await expect(applied).toHaveCount(0);
+  await candidate.hover();
+  await candidate.locator('.exclude-button').click();
+  await expect(sidebar.locator('.excluded-list .mt-filter-name')).toHaveText('Translated tag');
+  await expect(applied).toBeVisible();
+  const url = decodeURIComponent(page.url()).replaceAll('+', ' ');
+  expect(url).toContain(tag.id);
+  expect(url).not.toContain('Translated tag');
+  await applied.locator('button').click();
+  await expect(applied).toHaveCount(0);
 });

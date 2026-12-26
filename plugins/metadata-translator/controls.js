@@ -151,7 +151,7 @@
     React.useLayoutEffect(() => { onChange(true); return () => onChange(false); }, [onChange]);
     return children;
   }
-  function Settings({ active = true, hooksRow }) {
+  function Settings({ active = true }) {
     const t = useText(), action = useAction();
     const [config, setConfig] = React.useState(null), [hasKey, setHasKey] = React.useState(false), [testing, setTesting] = React.useState(false);
     const [editing, setEditing] = React.useState(false), [syncError, setSyncError] = React.useState('');
@@ -224,7 +224,6 @@
                 onChange: event => update('tag_fields', ['name', 'description'].filter(value => value === field ? event.target.checked : config.tag_fields?.includes(value))) })))),
           row('translate_on_create', t('Translate newly added scenes', '自动翻译新入库影片'), t('Send the selected fields of new scenes to the configured service. Existing scenes are unaffected.', '新影片入库时，将所选字段发送至翻译服务。不会处理已有影片。')),
           row('translate_tags_on_create', t('Translate newly created tags', '自动翻译新建标签'), t('Translate selected tag fields when a tag is created. Select tag fields above to enable processing.', '新建标签时翻译上方勾选的标签字段。未选择字段时不会提交。')),
-          hooksRow,
           row('auto_translate', t('Translate visible metadata on demand', '浏览时按需翻译'), t('Translate selected visible fields without a valid translation, including earlier failures, in either display mode.', '为可见内容中没有有效译文的所选字段按需翻译，包含历史失败字段，不受原文／译文显示影响。'))),
         group(t('Translation service', '翻译服务'),
           row('base_url', t('API base URL', 'API 基础地址'), t('OpenAI-compatible endpoint accessible from the Stash server.', '填写 Stash 服务器可以访问的 OpenAI 兼容服务地址。'), { placeholder: 'http://host:port/v1' }),
@@ -256,7 +255,7 @@
         action.busy ? h('span', { className: 'spinner-border' }) : h(Icon, { icon: icons.faCheckCircle, className: 'fa-fw' }),
         h('span', { className: 'sr-only' }, action.busy ? t('Saving settings', '正在保存设置') : t('Settings saved.', '设置已保存。'))) : null);
   }
-  function Manager({hooksRow}) {
+  function Manager() {
     const t = useText(), action = useAction();
     const [jobs, setJobs] = React.useState([]), [translations, setTranslations] = React.useState([]), [pendingJobs, setPendingJobs] = React.useState(0);
     const panel = React.useRef(null);
@@ -329,7 +328,7 @@
           h(Nav.Item, { key: value }, h(Nav.Link, { as: 'button', type: 'button', eventKey: value, id: `mt-tab-${value}`, role: 'tab', 'aria-selected': tab === value, 'aria-controls': 'mt-manager-panel' }, label))))),
       h('div', { ref: panel, id: 'mt-manager-panel', className: 'mt-manager-panel', role: 'tabpanel', 'aria-labelledby': `mt-tab-${tab}`, tabIndex: 0 },
         tab !== 'settings' && (syncError?.tab === tab || (operationError?.tab === tab && operationError.key === 'list')) ? h('div', { className: 'mt-feedback' }, h(ErrorNotice, { message: syncError?.tab === tab ? syncError.message : '', dismiss: () => setSyncError('') }), operationNotice('list')) : null,
-        h('div', { hidden: tab !== 'settings' }, h(Settings, { active: tab === 'settings', hooksRow })),
+        h('div', { hidden: tab !== 'settings' }, h(Settings, { active: tab === 'settings' })),
         tab === 'jobs' ? h('div', { className: 'content mt-manager-content' },
           recoveryPaused ? h(Alert, { variant: 'warning', role: 'alert' }, t('Automatic recovery paused after repeated worker interruptions. Check Stash logs, then use Resume translation queue in Settings → Tasks.', '后台任务多次异常中断，自动恢复已暂停。请检查 Stash 日志，然后到设置 → 任务点击“恢复翻译队列”。')) : null,
           jobs.length ? table([t('Task ID', '任务 ID'), t('Status', '状态'), t('Language', '语言'), t('Fields', '字段'), t('Created', '创建时间'), t('Actions', '操作')], jobs.map(job => h('tr', { key: job.id, className: 'mt-job' },

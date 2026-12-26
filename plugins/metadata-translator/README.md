@@ -32,6 +32,8 @@ python3 scripts/migrate_metadata_translator.py "$db" --apply
 
 A tag has one translation per field, source text and language across every scene that references it. The display switch covers scene tag links, tag cards, tag tables and the tag detail header. Editing, merging, aliases, sorting, filtering and native search continue using the original metadata. Native search does not match translated names unless they already occur in the library.
 
+In the filter sidebar and Edit Filter dialog, translated candidates include the original name. Hover over a selected or excluded translation to see its original. Applied filter chips follow the same display switch. Searches, saved filters, IDs and editing forms retain native values. Unresolved names stay in the original language. Filter results reuse the tag translations and on-demand setting after a short debounce.
+
 - Fresh installs select **Name** under **Tag translation fields**. **Description** and **Translate newly created tags** start off. When enabled, on-demand translation may submit selected tag fields even while viewing originals.
 - Translating a scene refreshes its selected scene fields and fills in missing translations for currently linked tags. Batch translation and new-scene intake also fill gaps. Later tagging can be covered by browsing or library completion.
 - Use **Translate** on a tag to refresh its selected fields everywhere. Deleting a scene translation leaves tags intact. Deleting a tag translation affects all references to that tag.

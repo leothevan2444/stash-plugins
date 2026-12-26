@@ -106,3 +106,6 @@
 .job-table .mt-queue-original { display: none; }
 .job-table .mt-queue-details .job-subtask { overflow-wrap: anywhere; }
 #tag-page .mt-tag-original { display:none !important; }
+
+.mt-filter-original { display: none !important; }
+.mt-filter-name { min-width: 0; overflow-wrap: anywhere; }

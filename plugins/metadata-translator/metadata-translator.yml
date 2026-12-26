@@ -1,6 +1,6 @@
 name: Metadata Translator
 description: Translate scenes and shared tags without modifying original metadata.
-version: "0.7.0"
+version: "0.7.1"
 url: https://github.com/leothevan2444/stash-plugins/tree/main/plugins/metadata-translator
 interface: raw
 exec:
@@ -32,6 +32,7 @@ ui:
     - revision.js
     - presentation.js
     - tags.js
+    - tag-filters.js
     - sync.js
     - library-actions.js
     - queue-presentation.js

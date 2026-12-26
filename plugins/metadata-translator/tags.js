@@ -21,6 +21,7 @@
     function name(tag) {
       return store.tagFields().includes('name') ? store.text(tag, 'name') : tag.name;
     }
+    context.tagPresentation = { useTags, name };
     function TagName({ tag, children }) {
       useTags([tag]);
       const text = name(tag);
