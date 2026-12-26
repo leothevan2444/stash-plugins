@@ -2,6 +2,7 @@ package translator
 
 import (
 	"context"
+	"reflect"
 	"testing"
 )
 
@@ -15,13 +16,13 @@ func TestDeleteSceneScopeFallbackAndOriginals(t *testing.T) {
 		drain(t, app)
 	}
 	before := host.scenes["1"]
-	if _, err := app.DeleteScene(context.Background(), "1", "en-GB"); err != nil {
+	if _, err := app.DeleteScene(context.Background(), "scene:1", "en-GB"); err != nil {
 		t.Fatal(err)
 	}
-	if scalar(t, app, `SELECT count(*) FROM translations WHERE entity='1' AND locale='en'`) != 0 || scalar(t, app, `SELECT count(*) FROM translations WHERE entity='2'`) != 2 || scalar(t, app, `SELECT count(*) FROM translations WHERE entity='1' AND locale='zh-Hant'`) != 2 {
+	if scalar(t, app, `SELECT count(*) FROM translations WHERE entity='scene:1' AND locale='en'`) != 0 || scalar(t, app, `SELECT count(*) FROM translations WHERE entity='scene:2'`) != 2 || scalar(t, app, `SELECT count(*) FROM translations WHERE entity='scene:1' AND locale='zh-Hant'`) != 2 {
 		t.Fatal("scene deletion crossed scene/language boundary")
 	}
-	if host.scenes["1"] != before {
+	if !reflect.DeepEqual(host.scenes["1"], before) {
 		t.Fatal("original metadata changed")
 	}
 	if _, err := app.DeleteScene(context.Background(), "", "en"); err == nil {
@@ -32,7 +33,7 @@ func TestDeleteSceneScopeFallbackAndOriginals(t *testing.T) {
 func TestDeleteSceneCancelsInFlightAndProgressDoesNotLeakMetadata(t *testing.T) {
 	app, _, _ := setup(t, translated)
 	job := submit(t, app, false)
-	if _, err := app.DeleteScene(context.Background(), "1", "en"); err != nil {
+	if _, err := app.DeleteScene(context.Background(), "scene:1", "en"); err != nil {
 		t.Fatal(err)
 	}
 	drain(t, app)

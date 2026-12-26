@@ -61,6 +61,8 @@
         const scenes = running && data?.state === 'running' ? data.scenes || [] : [];
         const prep = running && data?.state === 'running' ? data?.preparation : null;
         const detail = scenes.length ? scenes.map(scene => {
+          if (scene.entity_type === 'tag') return h('div', { className: 'job-subtask', key: `tag:${scene.entity_id}:${scene.target_locale}` },
+            h(Link, { to: `/tags/${scene.entity_id}` }, scene.tag_name || `#${scene.entity_id}`), h('span', { className: 'text-muted ml-2' }, scene.target_locale));
           const ref = scene.scene_ref || { id: scene.entity_id }, title = [ref.code, ref.title].filter(Boolean).join(' · ') || ref.id;
           const hint = `ID: ${ref.id}\n${t('Studio code', '工作室代码')}: ${ref.code || '—'}\n${t('Title', '标题')}: ${ref.title || '—'}`;
           return h('div', { className: 'job-subtask', key: `${scene.entity_id}:${scene.target_locale}` },

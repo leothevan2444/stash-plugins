@@ -17,6 +17,7 @@ import (
 type fakeHost struct {
 	mu                 sync.Mutex
 	scenes             map[string]Scene
+	tags               map[string]Scene
 	scheduled          int
 	jobs, descriptions map[string]string
 }
@@ -100,6 +101,7 @@ func setup(t *testing.T, handler func(map[string]string, int) (any, int)) (*App,
 	}
 	t.Cleanup(a.Close)
 	c := DefaultConfig()
+	c.TagFields = nil
 	c.BaseURL = server.URL + "/v1"
 	c.Model = "test"
 	c.Timeout = 5
@@ -313,7 +315,7 @@ func TestRunningDeleteAndCancel(t *testing.T) {
 					t.Fatal(e)
 				}
 			} else {
-				keys := []Key{{"1", "title", Hash("日本語 ABP-123"), "en"}, {"1", "details", Hash("説明\n第二段落"), "en"}}
+				keys := []Key{{"scene:1", "title", Hash("日本語 ABP-123"), "en"}, {"scene:1", "details", Hash("説明\n第二段落"), "en"}}
 				if _, e := a.Delete(context.Background(), keys); e != nil {
 					t.Fatal(e)
 				}
@@ -326,7 +328,7 @@ func TestRunningDeleteAndCancel(t *testing.T) {
 				t.Fatal("work resurrected")
 			}
 			if op == "delete" {
-				result, e := a.Lookup(context.Background(), []Key{{"1", "title", Hash("日本語 ABP-123"), "en"}})
+				result, e := a.Lookup(context.Background(), []Key{{"scene:1", "title", Hash("日本語 ABP-123"), "en"}})
 				if e != nil || result.([]map[string]any)[0]["state"] != "missing" {
 					t.Fatal("deleted cache cannot be recreated")
 				}
@@ -410,7 +412,7 @@ func TestPreviewSnapshotAndCleanupRecheck(t *testing.T) {
 		t.Fatal(e)
 	}
 	drain(t, a)
-	if scalar(t, a, `SELECT count(*) FROM sources WHERE entity='2'`) != 0 {
+	if scalar(t, a, `SELECT count(*) FROM sources WHERE entity='scene:2'`) != 0 {
 		t.Fatal("batch drift")
 	}
 	original := h.scenes["1"]
@@ -850,7 +852,7 @@ func TestTranslationReceiptsAndLookupExposeWorkAlongsideCachedText(t *testing.T)
 			if len(result.(map[string]any)["pending_keys"].([]Key)) != expected {
 				t.Fatal("incorrect receipt", result)
 			}
-			key := Key{Entity: "1", Field: "title", Hash: Hash(host.scenes["1"].Title), Locale: "en"}
+			key := Key{Entity: "scene:1", Field: "title", Hash: Hash(host.scenes["1"].Title), Locale: "en"}
 			found, err := app.Lookup(context.Background(), []Key{key})
 			if err != nil {
 				t.Fatal(err)
@@ -897,7 +899,7 @@ func TestForcedRequestsShareActiveWorkAndRefreshCompletedCache(t *testing.T) {
 	if scalar(t, app, `SELECT count(*) FROM items`) != 4 {
 		t.Fatal("cached fields were not refreshed or active work was duplicated")
 	}
-	key := Key{Entity: "1", Field: "title", Hash: Hash(host.scenes["1"].Title), Locale: "fr"}
+	key := Key{Entity: "scene:1", Field: "title", Hash: Hash(host.scenes["1"].Title), Locale: "fr"}
 	found, err := app.Lookup(context.Background(), []Key{key})
 	if err != nil {
 		t.Fatal(err)
@@ -950,10 +952,10 @@ func TestCancelTaskKeepsCompletedTranslationAndDiscardsInflightResult(t *testing
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if scalar(t, a, `SELECT count(*) FROM translations WHERE entity='1' AND field='title'`) != 1 {
+	if scalar(t, a, `SELECT count(*) FROM translations WHERE entity='scene:1' AND field='title'`) != 1 {
 		t.Fatal("cancellation removed completed title")
 	}
-	if scalar(t, a, `SELECT count(*) FROM translations WHERE entity='1' AND field='details'`) != 0 {
+	if scalar(t, a, `SELECT count(*) FROM translations WHERE entity='scene:1' AND field='details'`) != 0 {
 		t.Fatal("cancelled in-flight details were saved")
 	}
 	if scalar(t, a, `SELECT count(*) FROM items WHERE state IN ('queued','running')`) != 0 {

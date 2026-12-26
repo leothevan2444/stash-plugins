@@ -1,10 +1,16 @@
-# Metadata Translator v0.4.1 Design
+# Metadata Translator v0.7.0 Design
 
 ## Product contract
 
-Scene `title` and `details` are localized for grid cards (including reused home sections) and scene detail views. Stored metadata, editing forms, player state, selection, and Apollo records remain original. Missing results show original text. Other objects, list/wall localization, metadata-change-triggered translation, manual translation editing, and glossaries are outside this release.
+Scene `title` and `details` are localized for grid cards (including reused home sections) and scene detail views. Stored metadata, editing forms, player state, selection, and Apollo records remain original. Missing results show original text. Shared tags support name and optional description translation in read-only views. Scene list/wall localization, metadata-change-triggered translation, manual translation editing, and glossaries are outside this release.
 
 Original/translated display is browser-local, defaults to original, and synchronizes across that browser's tabs. The `scene_label` setting chooses `id` (default), `code` or original `title` for related-scene links. All scene tooltips show ID, code and original title regardless of label style. Label enrichment is display-only, reads minimal native metadata in batches in all label modes, tolerates deleted scenes through bounded ID filters, and falls back to IDs on missing values or read failures. It does not affect cache keys or provider payloads. Target language is server-configured by one `language` selection: `interface` follows the UI, and a native Stash language option fixes the target. The dropdown mirrors every entry in Stash’s interface language list. On-demand translation defaults to enabled and submits for selected visible fields without a valid translation after an API base URL and model are configured, regardless of display mode or previous failure. Active work is reused. Per-view attempt deduplication prevents repeated automatic submissions until navigation or a relevant provider-setting change. Previously submitted work continues when display returns to original.
+
+## Entity ownership
+
+GraphQL returns raw IDs. API keys carry an entity type and ID. SQLite schema 3 stores `scene:<id>` and `tag:<id>` in every entity column, including draft and library membership. The separate migration utility converts schema 2 before the plugin is loaded. The library plan cursor stays numeric for scenes. Tags have no native numeric ID filter, so a preview freezes tag IDs alone, then reads both kinds in bounded pages. The existing library membership checked flag uses 0 for pending, 1 for checked and 2 for a checked tag with missing fields.
+
+Scene requests can include selected linked tag fields. Only the scene fields are forced on manual refresh. Retry targets specific failed fields. Independent tag submissions use `entity_type: "tag"` and raw IDs. Never mirror association rows or change aliases. The model sees numbered field keys instead of tag IDs. Initial tag requests share a locale and contain at most 30 fields and 12,000 source bytes, except a single larger field. Each field retains its own generation, source recheck, attempts and cancellation.
 
 ## Runtime and deployment
 
@@ -45,14 +51,14 @@ The complete manager (tasks, translations, and service settings) is rendered ins
 
 ## Storage and concurrency
 
-- `sources`: scene, field, exact UTF-8 SHA-256, original text snapshot, detected locale, update time.
+- `sources`: typed entity, field, exact UTF-8 SHA-256, original text snapshot, detected locale, update time.
 - `translations`: source identity plus target locale, translated text or unchanged marker, provider/model/prompt provenance, update time.
 - `epochs`: generation counters fencing old work after explicit retranslation/deletion.
 - `jobs`, `draft_scenes`, `job_items`: logical task scope, frozen preview IDs, and shared work membership.
 - `items`: deduplicated field work, attempts, error category, due time, state, and worker owner.
 - `worker`: one durable dispatch/worker lease with token and native job identity.
 
-SQLite uses WAL, a busy timeout, foreign keys, and short immediate write transactions. Schema DDL runs only when initializing or upgrading an older schema; current-version reads never rewrite schema metadata. Schema 2 adds `library_plans` and `library_scenes` in a short transaction without discarding settings or translations. Network calls run outside transactions. A unique field/source/locale/generation key coalesces repeated submissions across browsers and processes. One leased worker enforces global request concurrency. A successful shared item can satisfy multiple logical jobs; cancelling one job does not cancel work still needed by another.
+SQLite uses WAL, a busy timeout, foreign keys, and short immediate write transactions. Only fresh databases run DDL. Existing databases must already use schema 3. Network calls run outside transactions. A unique field/source/locale/generation key coalesces repeated submissions across browsers and processes. One leased worker enforces global request concurrency. A successful shared item can satisfy multiple logical jobs; cancelling one job does not cancel work still needed by another.
 
 Workers capture one configuration snapshot and allow at most `snapshot.concurrency × 5` scene/target-language processing attempts, including retries, per native queue batch. Both the outer worker loop and inner group-claim loop enforce this shared limit. Concurrent groups still wait for all their requests before claiming the next group. Workers stop starting new groups after 30 seconds; insufficient pending work or the time limit can leave a partial batch. Configuration edits affect subsequent workers rather than changing an active batch’s concurrency or budget. Requests can complete up to the configured timeout. Remaining work is appended to the native serial queue. Heartbeats protect active leases; native task description tokens prevent recycled Stash job IDs from identifying an unrelated task. Pending requests recover on plugin invocation and event-driven UI recovery, without a startup daemon. Running items retain their attempt count when interrupted and retry within the configured maximum. Completed logical states are persisted so native cancellation cannot rewrite historical successes.
 

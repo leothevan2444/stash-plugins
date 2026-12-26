@@ -14,10 +14,46 @@ func (a *App) attachSceneLabels(ctx context.Context, items []map[string]any, tra
 	ids := make([]string, 0, len(items))
 	entity := func(item map[string]any) string {
 		if translations {
-			return item["key"].(Key).Entity
+			key := item["key"].(Key).Entity
+			if isTag(key) {
+				return key
+			}
+			return rawID(key)
 		}
 		return item["entity_id"].(string)
 	}
+	var tagIDs []string
+	var sceneItems []map[string]any
+	for _, item := range items {
+		id := entity(item)
+		if !isTag(id) {
+			item["entity_type"] = "scene"
+			item["entity_id"] = rawID(id)
+			sceneItems = append(sceneItems, item)
+			continue
+		}
+		tagIDs = append(tagIDs, rawID(id))
+	}
+	names := map[string]string{}
+	tagIDs = uniqueIDs(tagIDs)
+	for start := 0; start < len(tagIDs); start += 200 {
+		tags, e := a.tags(ctx, tagIDs[start:min(start+200, len(tagIDs))], nil, false)
+		if e == nil {
+			for _, tag := range tags {
+				names[tag.ID] = tag.Name
+			}
+		}
+	}
+	for _, item := range items {
+		id := entity(item)
+		if !isTag(id) {
+			continue
+		}
+		item["entity_type"] = "tag"
+		item["entity_id"] = rawID(id)
+		item["tag_name"] = names[id]
+	}
+	items = sceneItems
 	for _, item := range items {
 		id := entity(item)
 		ids = append(ids, id)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Translate shared tag names by default and optional descriptions in scene links, tag grids, tables and detail pages.
+- Add tag actions, filtered batches, incremental library completion, optional tag creation intake and object filters.
+- Group short tag fields in provider requests and retry failed fields independently.
+- **Breaking storage change** – run the [offline migration](README.md#upgrading-from-v060) before using an existing schema 2 database.
+
 ## 0.6.0
 
 - Optionally translate selected fields when Stash creates scenes. Disabled by default.

@@ -19,7 +19,7 @@
         const version = ++generation.current; setOpen(true); setBusy(true); setPlan(null); setError('');
         try {
           await store.ensure();
-          const result = await rpc('library.begin', { target_locale: store.target(), fields: store.fields() });
+          const result = await rpc('library.begin', { target_locale: store.target(), fields: [...store.fields(), ...store.tagFields()] });
           if (version !== generation.current) { abandon(result.plan); return; }
           setPlan(result.plan); if (result.dispatch_error) setError(result.dispatch_error);
         } catch (e) { if (version === generation.current) setError(e.message); }
@@ -42,9 +42,10 @@
       }
       const rows = ready ? [
         [t('Language', '目标语言'), language],
-        [t('Fields', '翻译内容'), plan.fields.map(f => f === 'title' ? t('Title', '标题') : t('Details', '简介')).join(', ')],
-        [t('Library scenes', '媒体库影片'), plan.total_scenes],
+        [t('Fields', '翻译字段'), plan.fields.map(field => helpers.labelField(field, t)).join(', ')],
+        [t('Library scenes', '媒体库影片'), plan.total_scenes - (plan.total_tags || 0)],
         [t('Scenes needing translation', '待翻译影片'), plan.missing_scenes],
+        ...(plan.fields.some(f => ['name','description'].includes(f)) ? [[t('Library tags','媒体库标签'),plan.total_tags], [t('Tags needing translation','待翻译标签'),plan.missing_tags]] : []),
       ] : [];
       const body = h(React.Fragment, null,
         h(Button, { ref: trigger, type: 'button', variant: 'secondary', disabled: busy || !store.state.config, onClick: begin }, label),
@@ -52,7 +53,7 @@
           h(Modal.Header, { closeButton: !busy || !plan }, h(Modal.Title, { id: 'mt-library-title' }, t('Complete library translations', '补全媒体库译文'))),
           h(Modal.Body, null,
             h('p', null, t('Fill in missing translations across your library. Existing translations are kept.', '为整个媒体库补全缺失译文，已有译文会保留。')),
-            ((busy && !plan) || ['enumerating', 'checking'].includes(plan?.phase)) ? h('p', { role: 'status', className: 'text-muted' }, t(plan?.phase === 'checking' ? `Checking your library… ${plan.checked_scenes} scenes checked. Translation starts only after confirmation.` : 'Checking your library… Translation starts only after confirmation.', plan?.phase === 'checking' ? `正在检查媒体库… 已检查 ${plan.checked_scenes} 部影片，确认后才开始翻译。` : '正在检查媒体库… 确认后才开始翻译。')) : null,
+            ((busy && !plan) || ['enumerating', 'checking'].includes(plan?.phase)) ? h('p', { role: 'status', className: 'text-muted' }, t(plan?.phase === 'checking' ? `Checking your library… ${plan.checked_scenes} items checked. Translation starts only after confirmation.` : 'Checking your library… Translation starts only after confirmation.', plan?.phase === 'checking' ? `正在检查媒体库… 已检查 ${plan.checked_scenes} 项，确认后才开始翻译。` : '正在检查媒体库… 确认后才开始翻译。')) : null,
             ready ? h('dl', { className: 'row mb-0' }, ...rows.flatMap(([name, value]) => [h('dt', { key: `${name}-label`, className: 'col-sm-7' }, name), h('dd', { key: name, className: 'col-sm-5' }, value)])) : null,
             ready && plan.missing_fields + plan.active_fields === 0 ? h('p', { className: 'text-muted' }, t('No missing translations to complete.', '没有需要补充的译文。')) : null,
             error || plan?.error || ['expired', 'cancelled'].includes(plan?.phase) ? h(Alert, { variant: 'danger', role: 'alert' }, error || plan.error || t('This preview expired or was cancelled. Close it and prepare a new preview.', '预览已过期或取消，请关闭后重新准备。')) : null,

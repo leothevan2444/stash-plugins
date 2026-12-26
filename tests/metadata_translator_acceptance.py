@@ -234,7 +234,7 @@ def run(image):
                 raise TimeoutError('Model-preserved series name did not succeed')
             assert fields[0]['attempts'] == 1 and len(calls) == before_preservation + 1, fields
             with sqlite3.connect(state / 'plugin-data/metadata-translator/translations.sqlite') as db:
-                cached = db.execute("SELECT unchanged,text FROM translations WHERE entity=? AND field='title' AND locale='zh-Hans'", (str(preserved['id']),)).fetchone()
+                cached = db.execute("SELECT unchanged,text FROM translations WHERE entity=? AND field='title' AND locale='zh-Hans'", ('scene:' + str(preserved['id']),)).fetchone()
                 assert cached == (1, ''), cached
             operation('jobs.submit', {'ids': [preserved['id']], 'target_locale': 'zh-Hans', 'fields': ['title']})
             assert len(calls) == before_preservation + 1, 'Preserved cached name was resent'
@@ -251,6 +251,55 @@ def run(image):
                 time.sleep(.25)
             assert calls[before:] == [{'title': 'Automatic TEST-005'}], 'Unexpected import translation scope'
             print('Automatic translation on create passed')
+            config.update(translate_on_create=False, tag_fields=['name', 'description'])
+            operation('settings.update', {'config': config})
+            def create_tag(name):
+                return gql('mutation($input:TagCreateInput!){tagCreate(input:$input){id}}',
+                           {'input': {'name': name, 'description': 'Synthetic description'}})['tagCreate']['id']
+
+            def completed(receipt):
+                for _ in range(120):
+                    items = operation('jobs.get', {'id': receipt['job_id']})
+                    if items and all(x['state'] == 'succeeded' for x in items):
+                        return items
+                    time.sleep(.2)
+                raise AssertionError('Tag work did not complete')
+
+            tags = [create_tag('Alpha'), create_tag('Beta')]
+            gql('mutation($input:SceneUpdateInput!){sceneUpdate(input:$input){id}}',
+                {'input': {'id': scene['id'], 'tag_ids': tags}})
+            before = len(calls)
+            items = completed(operation('translations.retranslate', {'ids': [scene['id']], 'target_locale': 'en'}))
+            assert sum(x['entity_type'] == 'tag' for x in items) == 4
+            assert len(calls) == before + 2 and any(len(x) == 4 for x in calls[before:])
+            before = len(calls)
+            completed(operation('translations.retranslate', {'ids': [scene['id']], 'target_locale': 'en'}))
+            assert calls[before:] == [{'title': scene['title']}]
+            operation('translations.delete_scene', {'id': scene['id'], 'target_locale': 'en'})
+            entries = operation('translations.list', {'entity_type': 'tag'})['items']
+            assert len(entries) == 4 and all(e['tag_name'] in ('Alpha', 'Beta') for e in entries)
+            preview = operation('jobs.preview', {'entity_type': 'tag', 'target_locale': 'fr',
+                                                'filter': {'filter': {'q': 'Alpha'}, 'tag_filter': {}}})
+            assert preview['count'] == 1
+            assert len(completed(operation('jobs.submit', {'plan_id': preview['plan_id']}))) == 2
+            plan = operation('library.begin', {'target_locale': 'fr'})['plan']
+            for _ in range(100):
+                plan = operation('library.get', {'plan_id': plan['plan_id']})
+                if plan['phase'] == 'ready':
+                    break
+                time.sleep(.2)
+            assert plan['total_tags'] == 2 and plan['missing_tags'] == 1, plan
+            completed(operation('library.confirm', {'plan_id': plan['plan_id']}))
+            config.update(translate_tags_on_create=True, tag_fields=['name'])
+            operation('settings.update', {'config': config})
+            before = len(calls)
+            create_tag('Auto tag')
+            for _ in range(100):
+                if len(calls) > before:
+                    break
+                time.sleep(.2)
+            assert calls[before:] == [{'tag_1_name': 'Auto tag'}]
+            print('Shared tag cache, batched fields, filtered preview, library and tag hook passed')
             print('Real Stash Raw Plugin integration passed: native queue and WebSocket progress events, authenticated source reads, provider, cache, originals, restart persistence, interrupted-request recovery, confirmed whole-library incremental translation, terminal native status for fatal worker errors, and cached cross-language model preservation.')
         except Exception as error:
             if isinstance(error, subprocess.CalledProcessError):

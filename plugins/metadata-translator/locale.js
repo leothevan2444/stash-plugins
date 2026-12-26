@@ -76,6 +76,10 @@
     }
     return state.map(value => value.toString(16).padStart(8, '0')).join('');
   }
-  const keyID = key => JSON.stringify([key.entity_id, key.field, key.source_hash, key.target_locale]);
-  return { locale, hash, keyID, languages };
+  const keyID = key => JSON.stringify([key.entity_type || 'scene', key.entity_id, key.field, key.source_hash, key.target_locale]);
+  const labelField = (field, t) => ({
+    title: t('Scene title', '影片标题'), details: t('Scene details', '影片简介'),
+    name: t('Tag name', '标签名称'), description: t('Tag description', '标签简介'),
+  })[field] || field;
+  return { locale, hash, keyID, languages, labelField };
 });

@@ -36,6 +36,8 @@ Grid and preview-wall performers are linked, comma-separated and limited by avai
 
 ## Translation ownership and explicit actions
 
+Metadata Translator stores independent scene and tag identities. Manual scene translation refreshes scene fields and fills only missing linked tag fields. Tag names are selected by default, including when upgrading settings without a tag field selection. An explicit empty selection disables tag translation. Tag descriptions are opt-in. Only an explicit tag refresh replaces shared translations. Keep edits, merges, hierarchy, native search and selection original. Use the offline database conversion for existing installations.
+
 Translations augment browsing; Stash's stored title/details and edit forms remain original. Original/Translation is a display preference, not an automatic-work switch. On-demand work defaults on and is eligible whenever a visible selected field lacks a valid result, even after historical failure. Per-view deduplication prevents immediate retry loops; it is not a permanent failure blacklist.
 
 The target language is one selector: Follow interface language plus Stash's native language options. Selected fields are settings checkboxes. This replaced separate follow/fixed switches and toolbar field pickers because one direct setting explains the behavior better.

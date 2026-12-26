@@ -3,6 +3,7 @@ package translator
 import "encoding/json"
 
 type PageOptions struct {
+	Type   string `json:"entity_type"`
 	Page   int    `json:"page"`
 	Size   int    `json:"page_size"`
 	Query  string `json:"query"`

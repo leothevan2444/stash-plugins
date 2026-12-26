@@ -68,6 +68,8 @@ func Reply(data any, err error) Response {
 }
 
 type Config struct {
+	TagOnCreate bool     `json:"translate_tags_on_create"`
+	TagFields   []string `json:"tag_fields"`
 	OnCreate    bool     `json:"translate_on_create"`
 	Language    string   `json:"language"`
 	SceneLabel  string   `json:"scene_label"`
@@ -83,7 +85,7 @@ type Config struct {
 }
 
 func DefaultConfig() Config {
-	return Config{Language: "interface", SceneLabel: "id", Fields: []string{"title", "details"}, Auto: true, Timeout: 60, Concurrency: 2, Retries: 2}
+	return Config{TagFields: []string{"name"}, Language: "interface", SceneLabel: "id", Fields: []string{"title", "details"}, Auto: true, Timeout: 60, Concurrency: 2, Retries: 2}
 }
 func (c *Config) Validate() error {
 	c.SceneLabel = strings.TrimSpace(c.SceneLabel)
@@ -95,6 +97,19 @@ func (c *Config) Validate() error {
 	}
 	if len(c.Fields) == 0 {
 		return fail("invalid_fields", "Select at least one translation field.")
+	}
+	tags := map[string]bool{}
+	for _, f := range c.TagFields {
+		if !tagField(f) {
+			return fail("invalid_fields", "Invalid tag field.")
+		}
+		tags[f] = true
+	}
+	c.TagFields = []string{}
+	for _, f := range []string{"name", "description"} {
+		if tags[f] {
+			c.TagFields = append(c.TagFields, f)
+		}
 	}
 	selected := map[string]bool{}
 	for _, field := range c.Fields {
@@ -201,14 +216,26 @@ func decode[T any](raw json.RawMessage) (T, error) {
 	return v, nil
 }
 
-type Scene struct {
-	ID      string `json:"id"`
-	Code    string `json:"code"`
-	Title   string `json:"title"`
-	Details string `json:"details"`
+// Metadata holds a single Stash source. Only scene submissions expand linked tags.
+type Metadata struct {
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Tags        []Metadata `json:"tags"`
+	ID          string     `json:"id"`
+	Code        string     `json:"code"`
+	Title       string     `json:"title"`
+	Details     string     `json:"details"`
 }
 
-func (s Scene) Text(field string) string {
+type Scene = Metadata
+
+func (s Metadata) Text(field string) string {
+	if field == "name" {
+		return s.Name
+	}
+	if field == "description" {
+		return s.Description
+	}
 	if field == "title" {
 		return s.Title
 	}
@@ -229,7 +256,7 @@ type Key struct {
 }
 
 func (k Key) valid() bool {
-	return k.Entity != "" && (k.Field == "title" || k.Field == "details") && len(k.Hash) == 64
+	return k.Entity != "" && validField(k.Field) && isTag(k.Entity) == tagField(k.Field) && len(k.Hash) == 64
 }
 
 func uniqueIDs(ids []string) []string {

@@ -12,7 +12,7 @@ func TestImportOptInAndDedupe(t *testing.T) {
 	if c.OnCreate {
 		t.Fatal("unexpected opt-in")
 	}
-	if err := a.OnCreate("51", Connection{}); err != nil {
+	if err := a.OnCreate("51", Connection{}, false); err != nil {
 		t.Fatal(err)
 	}
 	count := func(want int) {
@@ -42,7 +42,7 @@ func TestImportOptInAndDedupe(t *testing.T) {
 		count(0)
 	}
 	var items int
-	if err := a.DB.QueryRow("SELECT count(*) FROM items WHERE entity='51'").Scan(&items); err != nil || items != 1 {
+	if err := a.DB.QueryRow("SELECT count(*) FROM items WHERE entity='scene:51'").Scan(&items); err != nil || items != 1 {
 		t.Fatal(err, items)
 	}
 	a.DB.Exec("INSERT INTO meta VALUES('ingest:52','52')")

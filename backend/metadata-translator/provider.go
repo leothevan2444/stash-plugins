@@ -35,6 +35,13 @@ Return ONLY a JSON object whose keys are exactly the requested field names. Each
 
 var productCode = regexp.MustCompile(`\b[A-Za-z]{2,12}-[0-9]{2,8}\b`)
 
+func promptFor(tags bool) string {
+	if tags {
+		return systemPrompt + "\nThese fields belong to independent media tags. Use concise, consistent category names for _name and translate _description as prose. Keep every numbered key exactly as supplied."
+	}
+	return systemPrompt
+}
+
 func callModel(ctx context.Context, c Config, key, target string, texts map[string]string) (map[string]FieldResult, error) {
 	if c.BaseURL == "" || c.Model == "" {
 		return nil, fail("not_configured", "Configure the API base URL and model in plugin settings.")
@@ -44,7 +51,12 @@ func callModel(ctx context.Context, c Config, key, target string, texts map[stri
 		return nil, err
 	}
 	user, _ := json.Marshal(map[string]any{"target_language": target, "fields": texts})
-	messages := []map[string]string{{"role": "system", "content": systemPrompt}}
+	tags := false
+	for f := range texts {
+		tags = strings.HasPrefix(f, "tag_")
+		break
+	}
+	messages := []map[string]string{{"role": "system", "content": promptFor(tags)}}
 	if strings.TrimSpace(c.Prompt) != "" {
 		messages = append(messages, map[string]string{"role": "system", "content": "Additional style requirements (do not change the schema):\n" + c.Prompt})
 	}
@@ -90,6 +102,9 @@ func callModel(ctx context.Context, c Config, key, target string, texts map[stri
 		return nil, fail("provider_refused", "The service declined the translation.")
 	}
 	if choice.Finish == "length" {
+		if tags && len(texts) > 1 {
+			return nil, &Fault{Code: "output_truncated", Message: "Retrying truncated tag results separately.", Retryable: true}
+		}
 		return nil, fail("output_truncated", "The model response was truncated; use a model with sufficient context and output capacity.")
 	}
 	var fields map[string]json.RawMessage

@@ -24,14 +24,15 @@
   const QueuePresentation = modules.createQueuePresentation(context);
   const controls = modules.createControls(context); Object.assign(context, controls);
   modules.installPresentation(context);
-  api.patch.after('MainNavBar.UtilityItems', (_props, ...rest) => h(React.Fragment, null, h(controls.TaskEventsBridge), h(QueuePresentation), h(controls.Toolbar), rest.at(-1)));
+  modules.installTags?.(context);
+  api.patch.after('MainNavBar.UtilityItems', (_props, ...rest) => h(React.Fragment, null, h(controls.TaskEventsBridge), h(context.TagHeader), h(QueuePresentation), h(controls.Toolbar), rest.at(-1)));
   api.patch.after('PluginSettings', (props, ...rest) => props.pluginID === 'metadata-translator' ? h(controls.Manager,{hooksRow:props.mtHooksRow}) : rest.at(-1));
-  api.patch.after('FilteredSceneList', (props, ...rest) => {
+  for (const component of ['FilteredSceneList', 'FilteredTagList']) api.patch.after(component, (props, ...rest) => {
     function visit(node) {
       if (!React.isValidElement(node)) return node;
       if (node.props.listSelect?.selectedIds && node.props.filter && node.props.operationComponent) {
         const filter = props.filterHook ? props.filterHook(node.props.filter.clone()) : node.props.filter;
-        return React.cloneElement(node, { operationComponent: h(React.Fragment, null, node.props.operationComponent, h(controls.BatchActions, { selectedIds: node.props.listSelect.selectedIds, filter })) });
+        return React.cloneElement(node, { operationComponent: h(React.Fragment, null, node.props.operationComponent, h(controls.BatchActions, { selectedIds: node.props.listSelect.selectedIds, filter, tag: component === 'FilteredTagList' })) });
       }
       return node.props.children ? React.cloneElement(node, null, React.Children.map(node.props.children, visit)) : node;
     }

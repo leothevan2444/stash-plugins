@@ -10,6 +10,7 @@ import (
 )
 
 type Submit struct {
+	Type      string          `json:"entity_type"`
 	IDs       []string        `json:"ids"`
 	Filter    json.RawMessage `json:"filter"`
 	Fields    []string        `json:"fields"`
@@ -21,6 +22,9 @@ type Submit struct {
 }
 
 func (a *App) validateSubmit(in *Submit) error {
+	if in.Type != "" && in.Type != "scene" && in.Type != "tag" {
+		return fail("invalid_request", "Invalid entity type.")
+	}
 	in.IDs = uniqueIDs(in.IDs)
 	l, e := Locale(in.Locale)
 	if e != nil {
@@ -33,17 +37,25 @@ func (a *App) validateSubmit(in *Submit) error {
 			return err
 		}
 		in.Fields = c.Fields
+		if in.Type == "tag" {
+			in.Fields = c.TagFields
+		} else if !in.Automatic {
+			in.Fields = append(in.Fields, c.TagFields...)
+		}
 	}
 	seen := map[string]bool{}
 	out := []string{}
 	for _, f := range in.Fields {
-		if f != "title" && f != "details" {
-			return fail("invalid_field", "Only scene title and details are supported.")
+		if !validField(f) || (in.Type == "tag" && !tagField(f)) {
+			return fail("invalid_field", "Invalid translation field.")
 		}
 		if !seen[f] {
 			out = append(out, f)
 			seen[f] = true
 		}
+	}
+	if len(out) == 0 {
+		return fail("invalid_field", "Select translation fields first.")
 	}
 	in.Fields = out
 	return nil
@@ -54,7 +66,9 @@ func (a *App) Preview(ctx context.Context, in Submit) (any, error) {
 	}
 	var scenes []Scene
 	var e error
-	if scope, ok := a.Host.(interface {
+	if in.Type == "tag" {
+		scenes, e = a.tags(ctx, in.IDs, in.Filter, true)
+	} else if scope, ok := a.Host.(interface {
 		SceneScope(context.Context, []string, json.RawMessage) ([]Scene, error)
 	}); ok {
 		scenes, e = scope.SceneScope(ctx, in.IDs, in.Filter)
@@ -63,6 +77,11 @@ func (a *App) Preview(ctx context.Context, in Submit) (any, error) {
 	}
 	if e != nil {
 		return nil, e
+	}
+	if in.Type != "tag" {
+		for i := range scenes {
+			scenes[i].ID = "scene:" + scenes[i].ID
+		}
 	}
 	token := id()
 	fields, _ := json.Marshal(in.Fields)
@@ -95,6 +114,16 @@ func (a *App) Submit(ctx context.Context, in Submit) (any, error) {
 		}
 		if in.Force || in.Plan != "" || len(in.Filter) > 0 || len(in.IDs) > 100 {
 			return nil, fail("invalid_request", "Invalid on-demand scope.")
+		}
+	}
+	if in.Plan == "" && in.Only == nil {
+		in.IDs = append([]string(nil), in.IDs...)
+		for i, v := range in.IDs {
+			k, err := entityKey(in.Type, v)
+			if err != nil {
+				return nil, err
+			}
+			in.IDs[i] = k
 		}
 	}
 	if in.Plan != "" {
@@ -130,6 +159,8 @@ func (a *App) Submit(ctx context.Context, in Submit) (any, error) {
 			return nil, fail("empty_scope", "The preview contains no scenes.")
 		}
 		in.Locale = locale
+		in.Type = kind(in.IDs[0])
+		in.Force = false
 		json.Unmarshal([]byte(fields), &in.Fields)
 	}
 	if e := a.validateSubmit(&in); e != nil {
@@ -147,7 +178,7 @@ func (a *App) Submit(ctx context.Context, in Submit) (any, error) {
 	}
 	scenes := []Scene{}
 	for start := 0; start < len(in.IDs); start += 200 {
-		batch, err := a.Host.Scenes(ctx, in.IDs[start:min(start+200, len(in.IDs))], nil)
+		batch, err := a.metadata(ctx, in.IDs[start:min(start+200, len(in.IDs))], hasTags(in.Fields) && in.Only == nil && in.Type != "tag")
 		if err != nil {
 			return nil, err
 		}
@@ -173,7 +204,7 @@ func (a *App) Submit(ctx context.Context, in Submit) (any, error) {
 				return e
 			}
 		}
-		return a.enqueueScenes(tx, token, in, scenes)
+		return a.enqueueMetadata(tx, token, in, scenes)
 	})
 	if e != nil {
 		return nil, e
@@ -200,10 +231,25 @@ func (a *App) Submit(ctx context.Context, in Submit) (any, error) {
 	return map[string]any{"job_id": token, "dispatch_error": warning, "pending_keys": pending}, nil
 }
 
-// enqueueScenes shares cache/generation/deduplication rules across submissions.
-func (a *App) enqueueScenes(tx *sql.Tx, token string, in Submit, scenes []Scene) error {
+// enqueueMetadata shares cache/generation/deduplication rules across submissions.
+func (a *App) enqueueMetadata(tx *sql.Tx, token string, in Submit, scenes []Scene) error {
+	seen := map[string]bool{}
 	for _, s := range scenes {
+		for _, tag := range s.Tags {
+			tag.ID = "tag:" + tag.ID
+			scenes = append(scenes, tag)
+		}
+	}
+	for _, s := range scenes {
+		if seen[s.ID] {
+			continue
+		}
+		seen[s.ID] = true
+		force := in.Force && (!isTag(s.ID) || in.Type == "tag" || in.Only != nil)
 		for _, f := range in.Fields {
+			if tagField(f) != isTag(s.ID) {
+				continue
+			}
 			if in.Only != nil && !in.Only[s.ID+":"+f] {
 				continue
 			}
@@ -223,7 +269,7 @@ func (a *App) enqueueScenes(tx *sql.Tx, token string, in Submit, scenes []Scene)
 				return err
 			}
 			// Repeated manual requests share work already queued or running.
-			if in.Force && active == 0 {
+			if force && active == 0 {
 				if _, e := tx.Exec(`UPDATE epochs SET generation=generation+1 WHERE entity=? AND field=? AND hash=? AND locale=?`, s.ID, f, hash, in.Locale); e != nil {
 					return e
 				}
@@ -233,7 +279,7 @@ func (a *App) enqueueScenes(tx *sql.Tx, token string, in Submit, scenes []Scene)
 				return e
 			}
 			var cached int
-			if !in.Force {
+			if !force {
 				if e := tx.QueryRow(`SELECT count(*) FROM translations WHERE entity=? AND field=? AND hash=? AND locale IN (?,?)`, s.ID, f, hash, in.Locale, NeutralLocale(in.Locale)).Scan(&cached); e != nil {
 					return e
 				}
@@ -361,7 +407,7 @@ func (a *App) Kick(ctx context.Context) string {
 		if e := tx.QueryRow(`SELECT (SELECT count(*) FROM items i WHERE state='queued' AND EXISTS(SELECT 1 FROM job_items ji JOIN jobs j ON j.id=ji.job WHERE ji.item=i.id AND j.state='queued')) + (SELECT count(*) FROM library_plans p JOIN jobs j ON j.id=p.job WHERE p.phase IN ('enumerating','checking','enqueuing') AND (j.state='preparing' OR (j.state='draft' AND j.expires>?)))`, now()).Scan(&pending); e != nil {
 			return e
 		}
-		if pending == 0 && cfg.OnCreate && cfg.Model != "" && cfg.BaseURL != "" {
+		if pending == 0 && (cfg.OnCreate || cfg.TagOnCreate) && cfg.Model != "" && cfg.BaseURL != "" {
 			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM meta WHERE key GLOB 'ingest:*')").Scan(&pending); err != nil {
 				return err
 			}
@@ -426,16 +472,29 @@ func (a *App) claim(ctx context.Context, token string) ([]work, error) {
 		if err != nil {
 			return err
 		}
-		rows, e := tx.Query(`SELECT id,field,hash,generation,attempts FROM items i WHERE entity=? AND locale=? AND state='queued' AND due<=? AND EXISTS(SELECT 1 FROM job_items ji JOIN jobs j ON j.id=ji.job WHERE ji.item=i.id AND j.state='queued')`, entity, locale, now())
+		// Combine first-attempt tag fields for one locale. Retried fields run
+		// alone so a malformed or overlong response cannot poison other items.
+		rows, e := tx.Query(`SELECT i.id,i.entity,i.field,i.hash,i.generation,i.attempts,length(CAST(s.text AS BLOB))
+ FROM items i JOIN sources s ON s.entity=i.entity AND s.field=i.field AND s.hash=i.hash
+ WHERE (i.entity=? OR (? AND i.entity LIKE 'tag:%' AND i.attempts=0))
+ AND i.locale=? AND i.state='queued' AND i.due<=?
+ AND EXISTS(SELECT 1 FROM job_items ji JOIN jobs j ON j.id=ji.job WHERE ji.item=i.id AND j.state='queued')
+ ORDER BY i.entity!=?, i.attempts DESC,i.rowid LIMIT 30`, entity, isTag(entity), locale, now(), entity)
 		if e != nil {
 			return e
 		}
+		size := 0
 		for rows.Next() {
-			v := work{Key: Key{Entity: entity, Locale: locale}}
-			if e = rows.Scan(&v.ID, &v.Key.Field, &v.Key.Hash, &v.Generation, &v.Attempts); e != nil {
+			v := work{Key: Key{Locale: locale}}
+			var n int
+			if e = rows.Scan(&v.ID, &v.Key.Entity, &v.Key.Field, &v.Key.Hash, &v.Generation, &v.Attempts, &n); e != nil {
 				rows.Close()
 				return e
 			}
+			if isTag(entity) && len(out) > 0 && (size+n > 12000 || v.Attempts > 0 || out[0].Attempts > 0) {
+				break
+			}
+			size += n
 			out = append(out, v)
 		}
 		e = rows.Err()
@@ -483,7 +542,7 @@ func (a *App) finish(ctx context.Context, w work, token string, c Config, text s
 		if result.Unchanged {
 			saved = ""
 		}
-		if _, e := tx.Exec(`INSERT INTO translations VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(entity,field,hash,locale) DO UPDATE SET text=excluded.text,unchanged=excluded.unchanged,provider=excluded.provider,model=excluded.model,prompt_hash=excluded.prompt_hash,updated=excluded.updated`, w.Key.Entity, w.Key.Field, w.Key.Hash, w.Key.Locale, saved, result.Unchanged, c.BaseURL, c.Model, Hash(systemPrompt+c.Prompt), now()); e != nil {
+		if _, e := tx.Exec(`INSERT INTO translations VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(entity,field,hash,locale) DO UPDATE SET text=excluded.text,unchanged=excluded.unchanged,provider=excluded.provider,model=excluded.model,prompt_hash=excluded.prompt_hash,updated=excluded.updated`, w.Key.Entity, w.Key.Field, w.Key.Hash, w.Key.Locale, saved, result.Unchanged, c.BaseURL, c.Model, Hash(promptFor(isTag(w.Key.Entity))+c.Prompt), now()); e != nil {
 			return e
 		}
 		_, e := tx.Exec(`UPDATE items SET state='succeeded',error='',owner='' WHERE id=? AND owner=?`, w.ID, token)
@@ -494,7 +553,7 @@ func (a *App) translate(ctx context.Context, token string, c Config, items []wor
 	if len(items) == 0 {
 		return nil
 	}
-	scenes, e := a.Host.Scenes(ctx, []string{items[0].Key.Entity}, nil)
+	scenes, e := a.sourcesFor(ctx, items)
 	if e != nil {
 		for _, w := range items {
 			w.Attempts++
@@ -508,7 +567,7 @@ func (a *App) translate(ctx context.Context, token string, c Config, items []wor
 	texts := map[string]string{}
 	valid := []work{}
 	for _, w := range items {
-		if len(scenes) != 1 || Hash(scenes[0].Text(w.Key.Field)) != w.Key.Hash {
+		if scenes[w.Key.Entity].ID == "" || Hash(scenes[w.Key.Entity].Text(w.Key.Field)) != w.Key.Hash {
 			if _, e := a.DB.Exec(`UPDATE items SET state='stale',error='Source metadata changed; submit its current version.',owner='' WHERE id=? AND owner=?`, w.ID, token); e != nil {
 				return e
 			}
@@ -523,7 +582,7 @@ func (a *App) translate(ctx context.Context, token string, c Config, items []wor
 		if _, e := a.DB.Exec(`UPDATE items SET attempts=attempts+1 WHERE id=? AND owner=?`, w.ID, token); e != nil {
 			return e
 		}
-		texts[w.Key.Field] = scenes[0].Text(w.Key.Field)
+		texts[w.modelField(len(valid))] = scenes[w.Key.Entity].Text(w.Key.Field)
 		valid = append(valid, w)
 	}
 	if len(valid) == 0 {
@@ -531,21 +590,22 @@ func (a *App) translate(ctx context.Context, token string, c Config, items []wor
 	}
 	results, e := callModel(ctx, c, a.secret(), valid[0].Key.Locale, texts)
 	// Fetch source again before accepting a provider result. A failed recheck is retried.
-	current, recheck := a.Host.Scenes(ctx, []string{valid[0].Key.Entity}, nil)
-	for _, w := range valid {
-		result := results[w.Key.Field]
+	current, recheck := a.sourcesFor(ctx, valid)
+	for i, w := range valid {
+		field := w.modelField(i)
+		result := results[field]
 		if e != nil {
 			result = FieldResult{Err: e}
 		}
 		if recheck != nil {
 			result = FieldResult{Err: &Fault{Code: "stash_unavailable", Message: "Cannot verify source metadata after translation.", Retryable: true}}
-		} else if len(current) != 1 || Hash(current[0].Text(w.Key.Field)) != w.Key.Hash {
+		} else if current[w.Key.Entity].ID == "" || Hash(current[w.Key.Entity].Text(w.Key.Field)) != w.Key.Hash {
 			if _, err := a.DB.Exec(`UPDATE items SET state='stale',error='Source changed during translation.',owner='' WHERE id=? AND owner=?`, w.ID, token); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := a.finish(ctx, w, token, c, texts[w.Key.Field], result); err != nil {
+		if err := a.finish(ctx, w, token, c, texts[field], result); err != nil {
 			return err
 		}
 	}
@@ -689,16 +749,16 @@ func (a *App) Jobs(ctx context.Context, p PageOptions) (any, error) {
 	if err := a.DB.QueryRow(`SELECT count(*),coalesce(sum(CASE WHEN state IN ('queued','preparing') THEN 1 ELSE 0 END),0) FROM jobs WHERE state!='draft'`).Scan(&totalJobs, &pendingJobs); err != nil {
 		return nil, err
 	}
-	rows, e := a.DB.Query(`SELECT j.id,j.state,j.locale,j.created,count(i.id),sum(CASE WHEN i.state='succeeded' THEN 1 ELSE 0 END),sum(CASE WHEN i.state IN ('failed','stale') THEN 1 ELSE 0 END),sum(CASE WHEN i.state IN ('queued','running') THEN 1 ELSE 0 END),sum(CASE WHEN i.state='running' THEN 1 ELSE 0 END) FROM jobs j LEFT JOIN job_items ji ON ji.job=j.id LEFT JOIN items i ON i.id=ji.item WHERE j.state!='draft' GROUP BY j.id ORDER BY j.created DESC,j.id LIMIT ? OFFSET ?`, p.Size, (p.Page-1)*p.Size)
+	rows, e := a.DB.Query(`SELECT j.id,j.state,j.locale,j.created,j.fields,count(i.id),sum(CASE WHEN i.state='succeeded' THEN 1 ELSE 0 END),sum(CASE WHEN i.state IN ('failed','stale') THEN 1 ELSE 0 END),sum(CASE WHEN i.state IN ('queued','running') THEN 1 ELSE 0 END),sum(CASE WHEN i.state='running' THEN 1 ELSE 0 END) FROM jobs j LEFT JOIN job_items ji ON ji.job=j.id LEFT JOIN items i ON i.id=ji.item WHERE j.state!='draft' GROUP BY j.id ORDER BY j.created DESC,j.id LIMIT ? OFFSET ?`, p.Size, (p.Page-1)*p.Size)
 	if e != nil {
 		return nil, e
 	}
 	out := []map[string]any{}
 	for rows.Next() {
-		var id, state, locale string
+		var id, state, locale, fields string
 		var created int64
 		var total, done, failed, pending, running int
-		if e = rows.Scan(&id, &state, &locale, &created, &total, &done, &failed, &pending, &running); e != nil {
+		if e = rows.Scan(&id, &state, &locale, &created, &fields, &total, &done, &failed, &pending, &running); e != nil {
 			rows.Close()
 			return nil, e
 		}
@@ -711,7 +771,9 @@ func (a *App) Jobs(ctx context.Context, p PageOptions) (any, error) {
 				state = "failed"
 			}
 		}
-		out = append(out, map[string]any{"id": id, "state": state, "target_locale": locale, "created": created, "total": total, "done": done, "failed": failed, "pending": pending})
+		var selected []string
+		json.Unmarshal([]byte(fields), &selected)
+		out = append(out, map[string]any{"fields": selected, "id": id, "state": state, "target_locale": locale, "created": created, "total": total, "done": done, "failed": failed, "pending": pending})
 	}
 	e = rows.Err()
 	rows.Close()

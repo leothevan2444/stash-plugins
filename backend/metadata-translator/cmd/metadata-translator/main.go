@@ -36,8 +36,8 @@ func main() {
 		return
 	}
 	defer app.Close()
-	if request.Operation == "scene.created" {
-		err = app.OnCreate(request.HookContext.ID.String(), input.Server)
+	if request.Operation == "scene.created" || request.Operation == "tag.created" {
+		err = app.OnCreate(request.HookContext.ID.String(), input.Server, request.Operation == "tag.created")
 		write(translator.Reply(true, err))
 		return
 	}

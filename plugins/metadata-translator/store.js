@@ -17,12 +17,14 @@
   const detailInterests = new Set();
   const canRead = () => state.show || automatic() || trackedWork() || detailInterests.size > 0;
   function target() { try { return locale(!state.config?.language || state.config.language === 'interface' ? state.uiLocale : state.config.language); } catch { return 'en'; } }
+  const tagFields = () => [...(state.config?.tag_fields || [])];
+  const isTag = field => field === 'name' || field === 'description';
   function fields() { return [...(state.config?.fields || ['title', 'details'])]; }
   function key(scene, field) {
     let fields = sourceHashes.get(scene); if (!fields) { fields = {}; sourceHashes.set(scene, fields); }
     const value = scene[field] || '';
     if (!fields[field] || fields[field].value !== value) fields[field] = { value, hash: hash(value) };
-    return { entity_id: String(scene.id), field, source_hash: fields[field].hash, target_locale: target() };
+    return { ...(isTag(field) ? { entity_type: 'tag' } : {}), entity_id: String(scene.id), field, source_hash: fields[field].hash, target_locale: target() };
   }
   function flushSoon() { if (!timer) timer = setTimeout(() => { timer = null; void flush(); }, 30); }
   function revalidate() { for (const keys of interests.values()) for (const k of keys) requested.add(keyID(k)); flushSoon(); }
@@ -43,19 +45,21 @@
         const scenes = new Map();
         for (const entry of result) {
           const id = keyID(entry.key);
-          if (entry.state !== 'ready' && !['queued', 'running'].includes(workState(entry)) && fields().includes(entry.key.field) && !attempted.has(id) && active.has(id)) {
+          if (entry.state !== 'ready' && !['queued', 'running'].includes(workState(entry)) && [...fields(), ...tagFields()].includes(entry.key.field) && !attempted.has(id) && active.has(id)) {
             attempted.add(id);
-            if (!scenes.has(entry.key.entity_id)) scenes.set(entry.key.entity_id, new Set());
-            scenes.get(entry.key.entity_id).add(entry.key.field);
+            const tag = entry.key.entity_type === 'tag', key = JSON.stringify([tag, entry.key.entity_id]);
+            if (!scenes.has(key)) scenes.set(key, { tag, id: entry.key.entity_id, selected: new Set() });
+            scenes.get(key).selected.add(entry.key.field);
           }
         }
         const batches = new Map();
-        for (const [id, selected] of scenes) {
-          const fields = ['title', 'details'].filter(field => selected.has(field)), signature = fields.join(',');
-          if (!batches.has(signature)) batches.set(signature, { ids: [], fields, target_locale: targetLocale, automatic: true });
+        for (const { id, selected, tag } of scenes.values()) {
+          const fields = (tag ? tagFields() : ['title', 'details']).filter(field => selected.has(field)), signature = fields.join(',');
+          if (!batches.has(signature)) batches.set(signature, { ...(tag ? { entity_type: 'tag' } : {}), ids: [], fields, target_locale: targetLocale, automatic: true });
           batches.get(signature).ids.push(id);
         }
-        for (const payload of batches.values()) {
+        for (const batch of batches.values()) for (let i = 0; i < batch.ids.length; i += 100) {
+          const payload = { ...batch, ids: batch.ids.slice(i, i + 100) };
           if (generation !== state.generation || !automatic()) break;
           const response = await rpc('jobs.submit', payload);
           markWork(response.pending_keys);
@@ -105,9 +109,9 @@
     }
     if (keys.length) notify();
   }
-  function sceneStatus(scene) {
-    const entries = fields().filter(field => typeof scene[field] === 'string' && scene[field].trim()).map(field => records.get(keyID(key(scene, field))));
-    const summaries = ['title', 'details'].map(field => records.get(keyID(key(scene, field)))?.scene_work).filter(Boolean);
+  function sceneStatus(scene, tag = false) {
+    const entries = (tag ? tagFields() : fields()).filter(field => typeof scene[field] === 'string' && scene[field].trim()).map(field => records.get(keyID(key(scene, field))));
+    const summaries = (tag ? ['name', 'description'] : ['title', 'details']).map(field => records.get(keyID(key(scene, field)))?.scene_work).filter(Boolean);
     const queued = Math.max(0, ...summaries.map(work => work.queued), entries.filter(entry => workState(entry) === 'queued').length);
     const running = Math.max(0, ...summaries.map(work => work.running), entries.filter(entry => workState(entry) === 'running').length);
     return { failed: entries.filter(entry => entry?.state !== 'ready' && ['failed', 'stale', 'cancelled'].includes(workState(entry))).length, queued, running, pending: queued + running };
@@ -117,16 +121,16 @@
   }
   // Revalidation preserves usable text until the replacement read completes.
   function invalidate() { state.generation++; revalidate(); notify(); }
-  function forgetScene(scene) {
-    for (const [id, entry] of records) if (entry.key.entity_id === String(scene.id)) records.delete(id);
-    for (const field of ['title', 'details']) attempted.add(keyID(key(scene, field)));
+  function forgetScene(scene, tag = false) {
+    for (const [id, entry] of records) if (isTag(entry.key.field) === tag && entry.key.entity_id === String(scene.id)) records.delete(id);
+    for (const field of tag ? ['name', 'description'] : ['title', 'details']) attempted.add(keyID(key(scene, field)));
     invalidate();
   }
   const unlisten = events?.subscribe(revalidate);
   const visibility = () => { if (!document.hidden) revalidate(); };
   globalThis.document?.addEventListener('visibilitychange', visibility);
   if (globalThis.addEventListener) globalThis.addEventListener('storage', event => { if (event.key === 'metadata-translator.show') setShow(event.newValue === 'true', false); });
-  return { state, target, fields, key, text, sceneStatus, pendingFields, markWork, watch, ensure, configure, setUILocale, setShow, invalidate, forgetScene,
+  return { state, target, fields, tagFields, key, text, sceneStatus, pendingFields, markWork, watch, ensure, configure, setUILocale, setShow, invalidate, forgetScene,
     enterView, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }, snapshot: () => revision,
     refresh: flush, records, dispose() { clearTimeout(timer); unlisten?.(); globalThis.document?.removeEventListener('visibilitychange', visibility); listeners.clear(); interests.clear(); detailInterests.clear(); } };
 });

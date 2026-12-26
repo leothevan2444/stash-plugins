@@ -15,7 +15,7 @@ func (a *App) Lookup(ctx context.Context, keys []Key) (any, error) {
 	work := map[string]map[string]int{}
 	for _, k := range keys {
 		if !k.valid() {
-			return nil, fail("invalid_key", "Invalid scene text key.")
+			return nil, fail("invalid_key", "Invalid metadata key.")
 		}
 		locale, e := Locale(k.Locale)
 		if e != nil {
@@ -66,18 +66,23 @@ func (a *App) Lookup(ctx context.Context, keys []Key) (any, error) {
 func (a *App) Translations(p PageOptions) (any, error) {
 	where := " WHERE 1=1"
 	args := []any{}
+	if p.Type == "tag" {
+		where += " AND t.entity LIKE 'tag:%'"
+	} else if p.Type == "scene" {
+		where += " AND t.entity NOT LIKE 'tag:%'"
+	}
 	if p.Entity != "" {
-		where += " AND t.entity=?"
-		args = append(args, p.Entity)
+		where += " AND t.entity IN (?,?)"
+		args = append(args, "scene:"+p.Entity, "tag:"+p.Entity)
 	}
 	if p.Locale != "" {
 		where += " AND t.locale=?"
 		args = append(args, p.Locale)
 	}
 	if p.Query != "" {
-		where += " AND (s.text LIKE ? OR t.text LIKE ? OR t.entity=?)"
+		where += " AND (s.text LIKE ? OR t.text LIKE ? OR t.entity IN (?,?))"
 		pattern := "%" + p.Query + "%"
-		args = append(args, pattern, pattern, p.Query)
+		args = append(args, pattern, pattern, "scene:"+p.Query, "tag:"+p.Query)
 	}
 	from := " FROM translations t JOIN sources s ON s.entity=t.entity AND s.field=t.field AND s.hash=t.hash" + where
 	var total int
@@ -147,7 +152,7 @@ func (a *App) CleanupPreview(ctx context.Context) (any, error) {
 	rows.Close()
 	current := map[string]Scene{}
 	for start := 0; start < len(ids); start += 200 {
-		scenes, e := a.Host.Scenes(ctx, ids[start:min(start+200, len(ids))], nil)
+		scenes, e := a.metadata(ctx, ids[start:min(start+200, len(ids))], false)
 		if e != nil {
 			return nil, e
 		}
@@ -195,7 +200,7 @@ func (a *App) Cleanup(ctx context.Context, token string) (any, error) {
 	}
 	current := map[string]Scene{}
 	for start := 0; start < len(ids); start += 200 {
-		scenes, e := a.Host.Scenes(ctx, ids[start:min(start+200, len(ids))], nil)
+		scenes, e := a.metadata(ctx, ids[start:min(start+200, len(ids))], false)
 		if e != nil {
 			return nil, e
 		}
@@ -367,13 +372,18 @@ func (a *App) Handle(ctx context.Context, r Request) (any, error) {
 		return result, err
 	case "translations.delete_scene":
 		p, err := decode[struct {
+			Type   string `json:"entity_type"`
 			ID     string `json:"id"`
 			Locale string `json:"target_locale"`
 		}](r.Payload)
 		if err != nil {
 			return nil, err
 		}
-		return a.DeleteScene(ctx, p.ID, p.Locale)
+		id, e := entityKey(p.Type, p.ID)
+		if e != nil {
+			return nil, e
+		}
+		return a.DeleteScene(ctx, id, p.Locale)
 	case "translations.delete":
 		p, e := decode[struct {
 			Keys []Key `json:"keys"`

@@ -15,6 +15,8 @@ type libraryPager interface {
 }
 
 type LibraryPlan struct {
+	Tags          int      `json:"total_tags"`
+	MissingTags   int      `json:"missing_tags"`
 	ID            string   `json:"plan_id"`
 	Phase         string   `json:"phase"`
 	Locale        string   `json:"target_locale"`
@@ -38,6 +40,12 @@ func (a *App) libraryStatus(id string) (LibraryPlan, error) {
 		return p, fail("missing_plan", "Whole-library preview not found.")
 	}
 	json.Unmarshal([]byte(fields), &p.Fields)
+	if hasTags(p.Fields) {
+		err = a.DB.QueryRow("SELECT count(*),count(CASE WHEN checked=2 THEN 1 END) FROM library_scenes WHERE job=? AND entity LIKE 'tag:%'", id).Scan(&p.Tags, &p.MissingTags)
+		if err != nil {
+			return p, err
+		}
+	}
 	return p, nil
 }
 
@@ -61,6 +69,13 @@ func (a *App) LibraryBegin(ctx context.Context, in Submit) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var tags []Scene
+	if hasTags(in.Fields) {
+		tags, err = a.tags(ctx, nil, nil, true)
+		if err != nil {
+			return nil, err
+		}
+	}
 	id := id()
 	fields, _ := json.Marshal(in.Fields)
 	err = a.transaction(ctx, func(tx *sql.Tx) error {
@@ -68,6 +83,15 @@ func (a *App) LibraryBegin(ctx context.Context, in Submit) (any, error) {
 			return e
 		}
 		_, e := tx.Exec(`INSERT INTO library_plans(job,phase,upper_id) VALUES(?,'enumerating',?)`, id, upper)
+		if e != nil {
+			return e
+		}
+		for _, tag := range tags {
+			if _, e := tx.Exec("INSERT INTO library_scenes(job,entity) VALUES(?,?)", id, tag.ID); e != nil {
+				return e
+			}
+		}
+
 		return e
 	})
 	if err != nil {
@@ -205,7 +229,7 @@ func (a *App) libraryStep(ctx context.Context) (bool, error) {
 			return false, e
 		}
 		if len(ids) > 0 {
-			scenes, err = a.Host.Scenes(ctx, ids, nil)
+			scenes, err = a.metadata(ctx, ids, false)
 		}
 	}
 	if err != nil {
@@ -238,7 +262,7 @@ func (a *App) libraryStep(ctx context.Context) (bool, error) {
 		}
 		if phase == "enumerating" {
 			for _, s := range scenes {
-				if _, e := tx.Exec(`INSERT OR IGNORE INTO library_scenes(job,entity) VALUES(?,?)`, id, s.ID); e != nil {
+				if _, e := tx.Exec(`INSERT OR IGNORE INTO library_scenes(job,entity) VALUES(?,?)`, id, "scene:"+s.ID); e != nil {
 					return e
 				}
 			}
@@ -258,9 +282,13 @@ func (a *App) libraryStep(ctx context.Context) (bool, error) {
 		if phase == "checking" {
 			counts := map[string]int{}
 			missingScenes := 0
+			missingTags := map[string]bool{}
 			for _, s := range scenes {
 				missing := false
 				for _, f := range selected {
+					if tagField(f) != isTag(s.ID) {
+						continue
+					}
 					category, e := fieldCategory(tx, s, f, locale)
 					if e != nil {
 						return e
@@ -268,12 +296,18 @@ func (a *App) libraryStep(ctx context.Context) (bool, error) {
 					counts[category]++
 					missing = missing || category == "missing"
 				}
-				if missing {
+				if missing && isTag(s.ID) {
+					missingTags[s.ID] = true
+				} else if missing {
 					missingScenes++
 				}
 			}
 			for _, v := range ids {
-				if _, e := tx.Exec(`UPDATE library_scenes SET checked=1 WHERE job=? AND entity=?`, id, v); e != nil {
+				checked := 1
+				if missingTags[v] {
+					checked = 2
+				}
+				if _, e := tx.Exec(`UPDATE library_scenes SET checked=? WHERE job=? AND entity=?`, checked, id, v); e != nil {
 					return e
 				}
 			}
@@ -291,6 +325,9 @@ func (a *App) libraryStep(ctx context.Context) (bool, error) {
 		only := map[string]bool{}
 		for _, s := range scenes {
 			for _, f := range selected {
+				if tagField(f) != isTag(s.ID) {
+					continue
+				}
 				category, e := fieldCategory(tx, s, f, locale)
 				if e != nil {
 					return e
@@ -300,7 +337,7 @@ func (a *App) libraryStep(ctx context.Context) (bool, error) {
 				}
 			}
 		}
-		if e := a.enqueueScenes(tx, id, Submit{Locale: locale, Fields: selected, Only: only}, scenes); e != nil {
+		if e := a.enqueueMetadata(tx, id, Submit{Locale: locale, Fields: selected, Only: only}, scenes); e != nil {
 			return e
 		}
 		for _, v := range ids {

@@ -91,7 +91,7 @@ func TestPreservedNameSucceedsAndIsNotResentOnPartialRetry(t *testing.T) {
 	if scalar(t, app, `SELECT count(*) FROM translations WHERE field='title' AND locale='zh-Hans' AND unchanged=1 AND text=''`) != 1 {
 		t.Fatal("exact-original marker not cached")
 	}
-	result, err := app.Lookup(ctx, []Key{{Entity: "1", Field: "title", Hash: Hash(source.Title), Locale: "zh-Hans"}})
+	result, err := app.Lookup(ctx, []Key{{Entity: "scene:1", Field: "title", Hash: Hash(source.Title), Locale: "zh-Hans"}})
 	if err != nil {
 		t.Fatal(err)
 	}

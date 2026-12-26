@@ -11,22 +11,29 @@ import (
 	"syscall"
 )
 
-// Stash waits for Scene.Create.Post. Persist only the ID, then let a short-lived
+// Stash waits for creation hooks. Persist only the ID, then let a short-lived
 // child wake the ordinary queue after the hook returns. No provider work here.
-func (a *App) OnCreate(scene string, server Connection) error {
+func (a *App) OnCreate(scene string, server Connection, tag bool) error {
 	n, err := strconv.ParseUint(scene, 10, 64)
 	if err != nil || n == 0 {
 		return nil
 	}
 	cfg, err := a.Config()
-	if err != nil || !cfg.OnCreate {
+	setting := "$.translate_on_create"
+	enabled := cfg.OnCreate
+	if tag {
+		setting = "$.translate_tags_on_create"
+		enabled = cfg.TagOnCreate && len(cfg.TagFields) > 0
+		scene = "tag:" + scene
+	}
+	if err != nil || !enabled {
 		return err
 	}
 	if _, err = a.DB.Exec("PRAGMA busy_timeout=500"); err != nil {
 		return err
 	}
 	result, err := a.DB.Exec(`INSERT OR IGNORE INTO meta(key,value) SELECT 'ingest:'||?,?
- WHERE EXISTS(SELECT 1 FROM meta WHERE key='settings' AND json_extract(value,'$.translate_on_create')=1)`, scene, scene)
+ WHERE EXISTS(SELECT 1 FROM meta WHERE key='settings' AND json_extract(value,?)=1)`, scene, scene, setting)
 	if err != nil {
 		return err
 	}
@@ -74,7 +81,7 @@ func (s *Stash) InterfaceLanguage(ctx context.Context) (string, error) {
 }
 
 func (a *App) importNewScenes(ctx context.Context, c Config) error {
-	if !c.OnCreate || c.Model == "" || c.BaseURL == "" {
+	if (!c.OnCreate && !c.TagOnCreate) || c.Model == "" || c.BaseURL == "" {
 		return nil
 	}
 	rows, err := a.DB.Query("SELECT value FROM meta WHERE key GLOB 'ingest:*' ORDER BY rowid LIMIT 100")
@@ -87,6 +94,9 @@ func (a *App) importNewScenes(ctx context.Context, c Config) error {
 		var scene string
 		if err = rows.Scan(&scene); err != nil {
 			return err
+		}
+		if !isTag(scene) {
+			scene = "scene:" + scene
 		}
 		ids = append(ids, scene)
 	}
@@ -107,27 +117,35 @@ func (a *App) importNewScenes(ctx context.Context, c Config) error {
 			return err
 		}
 	}
-	in := Submit{IDs: ids, Fields: c.Fields, Locale: target}
+	in := Submit{IDs: ids, Fields: append(c.Fields, c.TagFields...), Locale: target}
 	if err = a.validateSubmit(&in); err != nil {
 		return err
 	}
-	scenes, err := a.Host.Scenes(ctx, ids, nil)
+	scenes, err := a.metadata(ctx, ids, len(c.TagFields) > 0)
 	if err != nil {
 		return err
 	}
 	return a.transaction(ctx, func(tx *sql.Tx) error {
-		var enabled bool
-		if e := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM meta WHERE key='settings' AND json_extract(value,'$.translate_on_create')=1)`).Scan(&enabled); e != nil || !enabled {
+		var settings string
+		if e := tx.QueryRow("SELECT value FROM meta WHERE key='settings'").Scan(&settings); e != nil {
+			return e
+		}
+		var current Config
+		if e := json.Unmarshal([]byte(settings), &current); e != nil {
 			return e
 		}
 		accepted := map[string]bool{}
 		for _, scene := range ids {
-			r, e := tx.Exec("DELETE FROM meta WHERE key=?", "ingest:"+scene)
+			value := rawID(scene)
+			if isTag(scene) {
+				value = scene
+			}
+			r, e := tx.Exec("DELETE FROM meta WHERE key=?", "ingest:"+value)
 			if e != nil {
 				return e
 			}
 			count, _ := r.RowsAffected()
-			accepted[scene] = count > 0
+			accepted[scene] = count > 0 && ((isTag(scene) && current.TagOnCreate) || (!isTag(scene) && current.OnCreate))
 		}
 		selected := []Scene{}
 		for _, s := range scenes {
@@ -139,11 +157,20 @@ func (a *App) importNewScenes(ctx context.Context, c Config) error {
 			return nil
 		}
 		token := id()
+		onlyTags := true
+		for _, s := range selected {
+			if !isTag(s.ID) {
+				onlyTags = false
+			}
+		}
+		if onlyTags {
+			in.Fields = c.TagFields
+		}
 		fields, _ := json.Marshal(in.Fields)
 		if _, e := tx.Exec("INSERT INTO jobs VALUES(?,'queued',?,?,?,0)", token, in.Locale, string(fields), now()); e != nil {
 			return e
 		}
-		if e := a.enqueueScenes(tx, token, in, selected); e != nil {
+		if e := a.enqueueMetadata(tx, token, in, selected); e != nil {
 			return e
 		}
 		_, e := tx.Exec("DELETE FROM jobs WHERE id=? AND NOT EXISTS(SELECT 1 FROM job_items WHERE job=?)", token, token)

@@ -64,7 +64,7 @@ async function translator(page, options = {}) {
       case 'settings.update': if (options.deferSettings) await new Promise(resolve => { state.releaseSettings = resolve; }); if (options.rejectSettings) { await route.fulfill({ json: { data: { runPluginOperation: { version: 1, ok: false, error: { message: 'Unable to save settings.' } } } } }); return; } state.config = args.payload.config; if (Object.hasOwn(args.payload, 'api_key')) state.secret = !!args.payload.api_key; data = { config: state.config, key_configured: state.secret }; break;
       case 'models.list': if (options.failModels) { await route.fulfill({ json: { data: { runPluginOperation: { version: 1, ok: false, error: { message: 'Model listing returned HTTP 404. You can still enter a model manually.' } } } } }); return; } data = { models: options.models || ['alpha-model', 'beta-model'] }; break;
       case 'settings.test': if (options.deferConnection) await new Promise(resolve => { state.releaseConnection = resolve; }); if (options.failConnection) { await route.fulfill({ json: { data: { runPluginOperation: { version: 1, ok: false, error: { message: options.connectionError || 'Translation service returned HTTP 401.' } } } } }); return; } data = { connected: true }; break;
-      case 'translations.lookup': data = args.payload.keys.map(key => ({ key, state: options.lookupState || (state.ready && !(options.missingTitle && key.field === 'title') ? 'ready' : 'missing'), work_state: options.workState, scene_work: options.sceneWork, text: key.field === 'title' ? `Translated title ${key.entity_id}` : 'Translated details\nSecond paragraph', unchanged: false })); break;
+      case 'translations.lookup': data = args.payload.keys.map(key => ({ key, state: options.lookupState || (state.ready && !(options.missingTitle && key.field === 'title') ? 'ready' : 'missing'), work_state: options.workState, scene_work: options.sceneWork, text: key.field === 'name' ? 'Translated tag' : key.field === 'description' ? 'Translated description' : key.field === 'title' ? `Translated title ${key.entity_id}` : 'Translated details\nSecond paragraph', unchanged: false })); break;
       case 'jobs.preview': if (options.deferPreview) await new Promise(resolve => { state.releasePreview = resolve; }); state.preview = args.payload; data = { plan_id: 'preview-1', count: args.payload.ids?.length || 4, target_locale: args.payload.target_locale, fields: args.payload.fields }; break;
       case 'translations.delete': for (const key of args.payload.keys) state.deleted.add(JSON.stringify(key)); data = { deleted: args.payload.keys.length }; break;
       case 'translations.delete_scene': state.ready = false; data = { deleted: 2 }; break;
@@ -276,17 +276,23 @@ test('native plugin settings contain the complete manager', { tag: '@smoke' }, a
 
 test('native management layout exposes task state, details and grouped service settings', async ({ page }) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  const { calls } = await translator(page, { pagination: true, jobs: [
-    { id: 'job-failed', state: 'failed', target_locale: 'zh-Hans', created: Date.now(), total: 2, done: 1, failed: 1, pending: 0 },
+  const { calls } = await translator(page, { pagination: true, config: { tag_fields: ['name'] },
+    taskItems: ['title', 'details', 'name', 'description'].map((field, index) => ({
+      entity_type: index < 2 ? 'scene' : 'tag', entity_id: '1', field, state: 'failed', attempts: 3, error: 'HTTP 429',
+    })), jobs: [
+    { id: 'job-failed', fields: ['title', 'details', 'name', 'description'], state: 'failed', target_locale: 'zh-Hans', created: Date.now(), total: 2, done: 1, failed: 1, pending: 0 },
     { id: 'job-running', state: 'running', target_locale: 'en', created: Date.now(), total: 8, done: 2, failed: 0, pending: 6 },
   ] });
   await page.goto('/settings?tab=plugins#metadata-translator');
   const manager = page.locator('.mt-page');
   await expect(manager.getByRole('tab', { name: 'Tasks', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(manager.locator('.mt-job')).toHaveCount(2);
-  await expect(manager.locator('.mt-job').first()).toContainText('Failed');
+  await expect(manager.locator('.mt-job').first().locator('td').nth(1)).toHaveText('Failed');
   await manager.getByRole('button', { name: 'Details', exact: true }).first().click();
-  await expect(page.getByRole('dialog').locator('.mt-job-items')).toContainText('HTTP 429');
+  const items = page.getByRole('dialog').locator('.mt-job-items');
+  for (const label of ['HTTP 429', 'Scene title', 'Scene details', 'Tag name', 'Tag description']) {
+    await expect(items).toContainText(label);
+  }
   await page.getByRole('dialog').locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await manager.getByRole('button', { name: 'Retry failed fields' }).click();
@@ -297,11 +303,22 @@ test('native management layout exposes task state, details and grouped service s
   await expect(manager.locator('fieldset')).toHaveCount(3);
   const intake = manager.getByRole('switch',{name:'Translate newly added scenes'});
   await expect(intake).not.toBeChecked();
-  await expect(manager.locator('#mt-setting-translate_on_create + .setting')).toContainText('Translate new scenes');
+  const hooks = manager.locator('#mt-setting-translate_tags_on_create + .setting');
+  await expect(hooks).toContainText('Translate new scenes');
+  await expect(hooks).toContainText('Translate new tags');
+  await expect(manager.getByRole('switch', { name: 'Translate newly created tags' })).not.toBeChecked();
+  await expect(manager.locator('#mt-setting-fields')).toContainText('Scene translation fields');
+  await expect(manager.locator('#mt-setting-tag-fields')).toContainText('Tag translation fields');
+  await expect(manager.locator('#mt-field-name')).toBeChecked();
+  await expect(manager.locator('#mt-field-description')).not.toBeChecked();
+  await manager.locator('#mt-field-name').uncheck();
+  await expect.poll(() => calls.filter(c => c.operation === 'settings.update').at(-1)?.payload.config.tag_fields).toEqual([]);
+  await manager.locator('#mt-field-name').check();
+  await expect.poll(() => calls.filter(c => c.operation === 'settings.update').at(-1)?.payload.config.tag_fields).toEqual(['name']);
   await intake.check();
   await expect.poll(()=>calls.filter(c=>c.operation==='settings.update').at(-1)?.payload.config.translate_on_create).toBe(true);
-  await expect(manager.getByRole('switch', { name: 'Translate visible scenes on demand', exact: true })).toBeChecked();
-  await manager.getByRole('switch', { name: 'Translate visible scenes on demand', exact: true }).uncheck();
+  await expect(manager.getByRole('switch', { name: 'Translate visible metadata on demand', exact: true })).toBeChecked();
+  await manager.getByRole('switch', { name: 'Translate visible metadata on demand', exact: true }).uncheck();
   await expect.poll(() => calls.filter(c => c.operation === 'settings.update').at(-1)?.payload.config.auto_translate).toBe(false);
   await page.screenshot({ path: '.local/screenshots/translator-settings-desktop.png', fullPage: true });
   await manager.getByRole('tab', { name: 'Translations', exact: true }).click();
@@ -382,7 +399,7 @@ test('translation field checkboxes persist and control batch and detail submissi
   await page.goto('/scenes?disp=0');
   await expect(page.locator('.mt-batch select')).toHaveCount(0);
   await page.getByRole('button', { name: 'Batch translate', exact: true }).click();
-  await expect(page.getByRole('dialog').locator('.mt-preview')).toContainText('Title');
+  await expect(page.getByRole('dialog').locator('.mt-preview')).toContainText('Scene title');
   expect(calls.filter(c => c.operation === 'jobs.preview').at(-1).payload.fields).toEqual(['title']);
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.goto('/scenes/1');
@@ -1099,14 +1116,14 @@ test('cached-field deletion uses a scoped native modal, cancellation and native 
   const trigger = manager.locator('.mt-translation').first().getByRole('button', { name: 'Delete translation', exact: true });
   await trigger.click(); const dialog = page.getByRole('dialog');
   await expect(dialog).toHaveAccessibleName('Delete cached translation');
-  await expect(dialog).toContainText('Title · zh-Hans');
+  await expect(dialog).toContainText('Scene title · zh-Hans');
   await expect(dialog.getByRole('link', { name: '1', exact: true })).toHaveAttribute('title', 'Scene ID: 1\nStudio code: ABP-101\nTitle: Example film 1');
   expect(calls.filter(call => call.operation === 'translations.delete')).toHaveLength(0);
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).toHaveCount(0); await expect(trigger).toBeFocused(); await expect(manager.locator('.mt-translation')).toHaveCount(2);
   await trigger.click(); await dialog.getByRole('button', { name: 'Delete translation', exact: true }).click();
   await expect(dialog).toHaveCount(0); await expect(manager.locator('.mt-translation')).toHaveCount(1);
-  await expect(manager.locator('.mt-translation')).toContainText('Details');
+  await expect(manager.locator('.mt-translation')).toContainText('Scene details');
   await expect(page.locator('.toast-container:not(.hidden)')).toContainText('Cached translation deleted.');
   expect(calls.filter(call => call.operation === 'translations.delete').map(call => call.payload)).toEqual([{ keys: [cachedField().key] }]);
 });
@@ -1827,4 +1844,33 @@ for (const reverse of [false, true]) test('WhisperJAV native tab with all plugin
   await expect(page.locator('.scene-toolbar .wj-generate')).toBeVisible();
   expect(await page.locator('.mt-scene-translate').evaluate(el=>!!el.parentElement.previousElementSibling?.querySelector('.wj-generate'))).toBe(true);
   expect(errors).toEqual([]);
+});
+
+test('shared tag translations preserve links, detail actions and original edits', async ({ page }) => {
+  const tag = { id: '1', __typename: 'Tag', name: 'Synthetic category', description: 'Synthetic description', aliases: [], parents: [], children: [], sort_name: null, favorite: false, image_path: '', stash_ids: [], custom_fields: {}, ignore_auto_tag: false };
+  for (const type of ['scene', 'studio', 'performer', 'scene_marker', 'image', 'gallery', 'group', 'parent', 'child']) {
+    tag[type + '_count'] = tag[type + '_count_all'] = 0;
+  }
+  const { calls } = await translator(page, { config: { tag_fields: ['name', 'description'] }, sceneOverrides: { 1: { tags: [tag] } } });
+  await page.route('**/graphql', async route => {
+    const { query } = route.request().postDataJSON();
+    if (/\bfindTags\s*\(/.test(query)) return route.fulfill({ json: { data: { findTags: { __typename: 'FindTagsResultType', count: 1, tags: [tag] } } } });
+    if (/\bfindTag\s*\(/.test(query)) return route.fulfill({ json: { data: { findTag: tag } } });
+    return route.fallback();
+  });
+  for (const [path, selector] of [['/scenes/1', 'a'], ['/tags?disp=0', '.tag-card'], ['/tags?disp=1', '.tag-table'], ['/tags/1', '.tag-head']]) {
+    await page.goto(path);
+    const view = page.locator(selector).filter({ hasText: tag.name }).first();
+    await expect(view).toBeVisible();
+    await toggle(page).click();
+    await expect(page.locator(selector).filter({ hasText: 'Translated tag' }).first()).toBeVisible();
+    if (path === '/scenes/1') await expect(page.getByText('Translated tag', { exact: true }).first().locator('xpath=ancestor::a[1]')).toHaveAttribute('href', /scenes/);
+  }
+  await expect(page.locator('.tag-head')).toContainText('Translated description');
+  await page.locator('.tag-head .mt-scene-translate').click();
+  await expect.poll(() => calls.find(c => c.operation === 'translations.retranslate')?.payload.entity_type).toBe('tag');
+  await page.locator('.tag-head [aria-label="Delete tag translations"]').click();
+  await page.getByRole('dialog').getByText('Cancel').click();
+  await page.locator('.tag-head').getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.locator('input[value="Synthetic category"]')).toBeVisible();
 });

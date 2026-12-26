@@ -19,7 +19,7 @@ This guide supplements [the root instructions](../AGENTS.md). Read [adopted desi
 | JAV scene headings, browser titles / registration | `jav-enhancer/scene-details.*`, `document-title.js`, `settings.js`, `jav-enhancer.js` |
 | Translator registration and RPC | `metadata-translator/metadata-translator.js` |
 | Translator locale/hash/store subscription | `locale.js`, `store.js`, `revision.js` |
-| Translator read-only display adapters | `presentation.js` |
+| Translator read-only display adapters | `presentation.js`, `tags.js` |
 | Translator native job events, synchronization/recovery | `events.js`, `sync.js`, `recovery.js` |
 | Translator native queue rows | `queue-presentation.js` |
 | Translator actions/settings/manager | `controls.js` |

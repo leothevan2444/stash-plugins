@@ -8,9 +8,10 @@ This guide supplements [the root instructions](../../AGENTS.md). Read [the desig
 | --- | --- |
 | `cmd/metadata-translator/main.go`, `types.go` | Raw Plugin process boundary, protocol types, configuration, locale/hash primitives. |
 | `operations.go`, `pagination.go` | Public operation dispatch, lookups and management data. |
-| `store.go` | SQLite initialization/upgrades, settings, atomic credential writes and transactions. |
+| `entities.go` | Typed metadata keys, tag GraphQL reads and source grouping. |
+| `store.go` | SQLite initialization, settings, atomic credential writes and transactions. |
 | `jobs.go` | Logical submissions, field ownership/generations, worker lease, claims, retries, cancellation. |
-| `ingestion.go` | Opt-in new scene intake, coalesced queue wake and incremental enqueueing. |
+| `ingestion.go` | Opt-in scene and tag intake, coalesced queue wake and incremental enqueueing. |
 | `library.go` | Checkpointed whole-library preview and confirmed incremental enqueueing. |
 | `recovery.go` | Persisted interruption counting and bounded automatic recovery. |
 | `runtime.go`, `scene_labels.go` | Read-only queue snapshots and related-scene labels. |
@@ -25,7 +26,7 @@ Keep source/tests here, outside the distributable plugin directory. `make build-
 - Input uses Stash's `server_connection` and `{version: 1, operation, payload}`. Output is the Stash `output` envelope containing the versioned success/error response. Stdout is protocol-only; sanitized diagnostics and native progress belong on stderr. Preserve the existing progress framing.
 - Resolve data from the actual `server_connection.Dir` plus `plugin-data/metadata-translator/`. `/root/.stash` is a local container convention, not the backend locator. Do not restore a manual data-directory setting, URL/key binding, old plugin ID or `PluginDir` storage.
 - Settings and translation/task state live in `translations.sqlite`; the key lives in a private atomic-write `secrets.json`. Never expose keys through reads/errors, log request bodies or package runtime state. Current key storage is not tied to a provider URL; do not silently change this behavior.
-- Current schema version is 2. Upgrade older schemas transactionally without deleting caches/settings; reject newer unsupported schemas. Do not rewrite schema metadata on every current-version open. Escape SQLite file URIs correctly for spaces and URI-special characters.
+- Schema 3 requires typed entity keys. Use scripts/migrate_metadata_translator.py offline for schema 2. Reject unsupported schemas at runtime. Do not rewrite schema metadata on every current-version open. Escape SQLite file URIs correctly for spaces and URI-special characters.
 - SQLite uses WAL, busy timeout, foreign keys, short immediate writes and one connection. Close result sets before another DB operation or helper that queries settings. Keep network requests outside transactions.
 
 ## Jobs, cache and cancellation

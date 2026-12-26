@@ -85,10 +85,10 @@ func TestLibraryIncrementalPreviewAndConfirmation(t *testing.T) {
 		t.Fatal(e)
 	}
 	failed := r.(map[string]any)["job_id"].(string)
-	a.DB.Exec(`UPDATE items SET state='failed',attempts=3 WHERE entity='4'`)
+	a.DB.Exec(`UPDATE items SET state='failed',attempts=3 WHERE entity='scene:4'`)
 	a.settleJobs()
 	// An unchanged-language marker is a valid cache entry, not a missing translation.
-	a.DB.Exec(`UPDATE translations SET unchanged=1,text='' WHERE entity='1' AND field='title'`)
+	a.DB.Exec(`UPDATE translations SET unchanged=1,text='' WHERE entity='scene:1' AND field='title'`)
 	before := calls.Load()
 	p := libraryPreview(t, a)
 	if p.Total != 4 || p.MissingScenes != 2 || p.Missing != 2 || p.Active != 2 || p.Cached != 1 || p.Empty != 3 {
@@ -109,7 +109,7 @@ func TestLibraryIncrementalPreviewAndConfirmation(t *testing.T) {
 	if calls.Load() != before+3 {
 		t.Fatalf("cache/active reuse failed: %d calls", calls.Load()-before)
 	}
-	if scalar(t, a, `SELECT count(*) FROM items WHERE entity='4'`) != 2 {
+	if scalar(t, a, `SELECT count(*) FROM items WHERE entity='scene:4'`) != 2 {
 		t.Fatal("explicit library submission did not renew terminal failure")
 	}
 	var oldState string
@@ -168,7 +168,7 @@ func TestLibraryLargeScopeIsBoundedAndResumable(t *testing.T) {
 	if scalar(t, a, `SELECT count(*) FROM library_scenes WHERE job=?`, p.ID) != 2000 {
 		t.Fatal("cursor did not resume")
 	}
-	if scalar(t, a, `SELECT count(*) FROM library_scenes WHERE job=? AND entity='10002'`, p.ID) != 0 {
+	if scalar(t, a, `SELECT count(*) FROM library_scenes WHERE job=? AND entity='scene:10002'`, p.ID) != 0 {
 		t.Fatal("later additions entered frozen scope")
 	}
 	if calls.Load() != 0 {
@@ -215,29 +215,24 @@ func TestLibraryCancelNativeWorkerAndExpiry(t *testing.T) {
 	}
 }
 
-func TestLibrarySchemaUpgradePreservesExistingData(t *testing.T) {
+func TestRejectUnmigratedLibrary(t *testing.T) {
 	a, h, _ := setup(t, translated)
 	submit(t, a, false)
 	drain(t, a)
-	if _, e := a.DB.Exec(`DROP TABLE library_scenes; DROP TABLE library_plans; PRAGMA user_version=1;`); e != nil {
-		t.Fatal(e)
-	}
 	dir := a.Dir
+	if _, err := a.DB.Exec("PRAGMA user_version=2"); err != nil {
+		t.Fatal(err)
+	}
 	a.Close()
-	reopened, e := Open(dir, h)
-	if e != nil {
-		t.Fatal(e)
+	if _, err := Open(dir, h); err == nil {
+		t.Fatal("opened untyped database")
 	}
-	a.DB = reopened.DB
-	if scalar(t, a, `PRAGMA user_version`) != 2 || scalar(t, a, `SELECT count(*) FROM translations`) != 2 {
-		t.Fatal("schema upgrade lost cache")
-	}
-	cfg, e := a.Config()
-	if e != nil || cfg.Model != "test" {
-		t.Fatal("schema upgrade lost settings")
-	}
+
+}
+func TestLibraryRejectsForce(t *testing.T) {
+	a, _, _ := setup(t, translated)
 	raw, _ := json.Marshal(Submit{Locale: "en", Force: true})
-	if _, e = a.Handle(context.Background(), Request{Version: 1, Operation: "library.begin", Payload: raw}); e == nil {
+	if _, e := a.Handle(context.Background(), Request{Version: 1, Operation: "library.begin", Payload: raw}); e == nil {
 		t.Fatal("whole-library force mode accepted")
 	}
 }

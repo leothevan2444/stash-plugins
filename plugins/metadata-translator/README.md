@@ -1,6 +1,6 @@
 # Metadata Translator
 
-Translate scene titles and details for browsing without changing the original library metadata.
+Translate scene titles, details, tag names and tag descriptions for browsing without changing the original library metadata.
 
 Release notes: [Changelog](CHANGELOG.md).
 
@@ -11,6 +11,32 @@ Detail-page presentation preserves native title components and composes with ind
 Supported test targets are **Stash v0.31.1 and v0.32.0**. Use **Metadata Translator v0.3.1 or later** on v0.31.1. Version 0.3.0 calls `useSyncExternalStore`, which the host's React 17 does not provide, and can cause a blank Web UI. Version 0.3.1 adds a subscription fallback; newer React hosts keep their native hook.
 
 Other Stash releases are not guaranteed to work. On **v0.29.3 and v0.30.1**, the subscription fix allows tested display, settings and queue features to work, and isolated backend integration checks pass, but the scene-list batch actions remain unavailable because the native `FilteredSceneList` extension point is missing. Backend compatibility alone does not imply that every UI action works. Development builds and later releases require separate validation.
+
+## Upgrading from v0.6.0
+
+**Migrate your database before using v0.7.0.** Fresh installations require no migration. Existing schema 2 installations need the [offline migration utility](../../scripts/migrate_metadata_translator.py) from this repository. The plugin rejects an unconverted database to prevent mixing scene and tag identities.
+
+1. Finish pending work and disable Metadata Translator during maintenance. Keep a copy of your old plugin package.
+2. Run the following commands as the data owner, substituting the Stash configuration directory. Python 3 is needed only for this one-time conversion. The first command inspects the database. The second makes a verified, timestamped backup beside it and converts all six entity columns in a transaction.
+
+```bash
+db="/path/to/stash-config/plugin-data/metadata-translator/translations.sqlite"
+python3 scripts/migrate_metadata_translator.py "$db"
+python3 scripts/migrate_metadata_translator.py "$db" --apply
+```
+
+3. Install v0.7.0, re-enable the plugin and refresh Stash. Settings without a tag field selection default to translating tag names. Clear both **Tag translation fields** to turn this off. Explicit selections are preserved.
+4. To roll back, stop plugin activity and restore both the old package and the corresponding database backup. Preserve the newer database and any WAL files separately first. Do not reuse newer WAL files with a restored backup. Restoring a backup discards subsequent changes from the active copy.
+
+## Shared tag translations
+
+A tag has one translation per field, source text and language across every scene that references it. The display switch covers scene tag links, tag cards, tag tables and the tag detail header. Editing, merging, aliases, sorting, filtering and native search continue using the original metadata. Native search does not match translated names unless they already occur in the library.
+
+- Fresh installs select **Name** under **Tag translation fields**. **Description** and **Translate newly created tags** start off. When enabled, on-demand translation may submit selected tag fields even while viewing originals.
+- Translating a scene refreshes its selected scene fields and fills in missing translations for currently linked tags. Batch translation and new-scene intake also fill gaps. Later tagging can be covered by browsing or library completion.
+- Use **Translate** on a tag to refresh its selected fields everywhere. Deleting a scene translation leaves tags intact. Deleting a tag translation affects all references to that tag.
+- The Tags toolbar supports selected tags and all matching pages. Library completion includes unlinked tags and shows separate counts before confirmation. Select the object type on **Translations** to filter the results.
+- The provider receives only the selected tag text under temporary numbered keys such as `tag_1_name` and `tag_2_description`. First attempts can share one request for up to 30 fields within a 12,000-byte source budget. A larger individual field runs alone. Failed fields retry separately. The existing result rules apply.
 
 ## Installation
 
@@ -29,11 +55,11 @@ Open **Settings → Plugins**, expand **Metadata Translator** and select **Setti
 1. Choose **Translation language**: **Follow interface language** or any language offered by Stash under **Settings → Interface → Basic settings → Language**. This single selection controls the translation target.
 2. Use **Edit → Confirm** to set an OpenAI-compatible **API base URL**, such as `http://ollama:11434/v1`, and a model name. Use **Fetch models** to retrieve the service’s full list and confirm a selection, or use **Edit** to enter a model manually. Listing requires a saved URL but does not require a configured model. The backend appends `/chat/completions` for translation. Addresses are resolved by the Stash server/container, not by the browser.
 3. Use **Edit** on **API key** if the service requires one. Confirming a blank value removes the saved key; cancelling leaves it unchanged. The saved key is never returned to the browser; only its configured state is shown. The backend stores the API key independently of the service URL. Changing the API base URL keeps the saved key configured and uses it with the new address until you replace or clear it.
-4. Use **Test connection** to send a small synthetic example to the saved service. Progress and results use the existing connection-test status area, which is empty when idle; changing settings clears the previous test result. Switches, language selection, and field checkboxes save immediately. Text and numeric settings use native edit dialogs and save only on confirmation; there is no separate Save button.
+4. Use **Test connection** to send a small synthetic example to the saved service. Results appear in native Stash notifications; changing settings clears the previous test result. Switches, language selection, and field checkboxes save immediately. Text and numeric settings use native edit dialogs and save only on confirmation; there is no separate Save button.
 
 The default timeout is 60 seconds, concurrency is 2, and maximum retries is 2 (up to 3 attempts). Timeout can be 5–300 seconds, concurrency 1–8, and retries 0–5. Additional translation requirements supplement the fixed fidelity and JSON-output rules; they do not replace the output contract. Their setting row shows at most two preview lines; the edit dialog preserves the complete text.
 
-**Translation fields** provides **Title** and **Details** checkboxes, matching Stash’s native naming (简介 in Chinese). The stored field key is `details`. Both are selected initially; at least one must remain selected. This preference applies to on-demand translation, batch work, and scene-detail translation. Existing previews retain the fields shown when they were created. A per-field retranslation action in the translation manager still targets that specific field.
+**Scene translation fields** provides **Title** and **Details** checkboxes, matching Stash’s native naming (简介 in Chinese). The stored field key is `details`. Both are selected initially; at least one must remain selected. This preference applies to on-demand translation, batch work, and scene-detail translation. Existing previews retain the fields shown when they were created. A per-field retranslation action in the translation manager still targets that specific field.
 
 **Translate newly added scenes** is off by default and independent of on-demand translation. Enabling it sends the selected nonempty fields of newly created scenes to the configured provider when missing from the cache. Follow interface language uses Stash's saved interface language. Existing scenes and subsequent metadata edits do not trigger this action. Configure the endpoint and model first. New scene IDs wait for a configured worker if necessary. Disabling the option drops unclaimed IDs and leaves submitted jobs intact.
 
@@ -99,7 +125,7 @@ JAV Enhancer is optional. When both plugins are installed, codes, performers, pr
 
 ## Manual and batch translation
 
-Scene details provide a native **Translate** icon immediately before the play counter. It always requests fresh translations for the configured fields, even when cached text exists. Valid cached text remains visible until a replacement succeeds. The button retains its language icon, with a small clock overlaid at the upper right while any translation field for this scene is queued and a small spinner in the same position while running, and stays disabled until the work finishes. This includes tasks created elsewhere, across target languages and source versions, independently of display mode or on-demand settings. Native job events reconcile status without polling. Repeated requests for the same active field share existing work.
+Scene details provide a native **Translate** icon immediately before the play counter. It always requests fresh translations for the configured scene fields, even when cached text exists. Valid cached text remains visible until a replacement succeeds. The button retains its language icon, with a small clock overlaid at the upper right while any translation field for this scene is queued and a small spinner in the same position while running, and stays disabled until the work finishes. This includes tasks created elsewhere, across target languages and source versions, independently of display mode or on-demand settings. Native job events reconcile status without polling. Repeated requests for the same active field share existing work.
 
 **Delete translations** is available in the native **More** menu. Task history is available in **Settings → Plugins → Metadata Translator → Tasks**. Deletion opens a confirmation dialog and removes this scene’s title/details caches for the current target language and its generic-language fallback, including old source versions; other scenes/languages and original metadata remain unchanged. In-flight results are fenced out. Deleted fields are not immediately regenerated in the same view; a later page visit can translate them again if on-demand translation is enabled.
 

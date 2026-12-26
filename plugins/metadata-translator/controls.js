@@ -6,6 +6,7 @@
   const { api, React, h, store, rpc } = context;
   const { Link } = api.libraries.ReactRouterDOM;
   const { Button, ButtonGroup, Nav, Tab, Form, Badge, Alert, Modal } = api.libraries.Bootstrap;
+  const { labelField } = context.helpers;
   const { Icon } = api.components;
   const icons = api.libraries.FontAwesomeSolid;
   const LibraryActions = context.helpers.createLibraryActions(context);
@@ -60,32 +61,32 @@
   }
 
   const SceneActionContext = React.createContext(null);
-  function SceneActionsProvider({ scene, children }) {
+  function SceneActionsProvider({ scene, tag = false, children }) {
     useRevision(); const action = useAction(), t = useText(), toast = api.hooks.useToast();
     const [deleteOpen, setDeleteOpen] = React.useState(false);
     React.useEffect(() => { action.clear(); setDeleteOpen(false); }, [scene.id]);
     React.useEffect(() => {
       if (!store.state.config) return;
-      return store.watch(Symbol(), scene, ['title', 'details'], true);
-    }, [scene.id, scene.title, scene.details, store.state.generation, !!store.state.config]);
+      return store.watch(Symbol(), scene, tag ? ['name', 'description'] : ['title', 'details'], true);
+    }, [tag, scene.id, scene.name, scene.description, scene.title, scene.details, store.state.generation, !!store.state.config]);
     const submit = () => action.run(async () => {
-      const result = await rpc('translations.retranslate', { ids: [scene.id], fields: store.fields(), target_locale: store.target() });
+      const result = await rpc('translations.retranslate', { ...(tag ? { entity_type: 'tag' } : {}), ids: [scene.id], fields: tag ? store.tagFields() : [...store.fields(), ...store.tagFields()], target_locale: store.target() });
       store.markWork(result.pending_keys); store.invalidate(); return result;
     });
     const closeDelete = () => { if (!action.busy) { setDeleteOpen(false); action.clear(); } };
-    return h(SceneActionContext.Provider, { value: { action, submit, configured: !!store.state.config, status: store.sceneStatus(scene), auto: store.state.config?.auto_translate, deleteOpen, openDelete: () => { action.clear(); setDeleteOpen(true); } } },
+    return h(SceneActionContext.Provider, { value: { action, submit, configured: !!store.state.config, status: store.sceneStatus(scene, tag), auto: store.state.config?.auto_translate, deleteOpen, openDelete: () => { action.clear(); setDeleteOpen(true); } } },
       children,
       h(Modal, { show: deleteOpen, onHide: closeDelete, backdrop: action.busy ? 'static' : true, keyboard: !action.busy, centered: true, 'aria-labelledby': 'mt-delete-scene-title' },
-        h(Modal.Header, { closeButton: !action.busy }, h(Modal.Title, { id: 'mt-delete-scene-title' }, t('Delete scene translations', '删除影片译文'))),
+        h(Modal.Header, { closeButton: !action.busy }, h(Modal.Title, { id: 'mt-delete-scene-title' }, tag ? t('Delete tag translations', '删除标签译文') : t('Delete scene translations', '删除影片译文'))),
         h(Modal.Body, null,
-          h('p', null, t(`Delete the cached title and details used for this scene in ${store.target()}? Original library metadata remains unchanged.`, `删除当前影片在 ${store.target()} 下使用的标题和简介译文？媒体库原始数据保持不变。`)),
+          h('p', null, tag ? t(`Delete this tag’s translations in ${store.target()} everywhere it appears?`, `删除此标签的 ${store.target()} 译文？所有引用该标签的位置都将恢复原文。`) : t(`Delete the cached title and details used for this scene in ${store.target()}? Original library metadata remains unchanged.`, `删除当前影片在 ${store.target()} 下使用的标题和简介译文？媒体库原始数据保持不变。`)),
           h(ErrorNotice, { message: action.message })),
         h(Modal.Footer, null,
           h(Button, { variant: 'secondary', disabled: action.busy, onClick: closeDelete }, t('Cancel', '取消')),
           h(Busy, { size: null, variant: 'primary', busy: action.busy, onClick: () => action.run(async () => {
-            const result = await rpc('translations.delete_scene', { id: String(scene.id), target_locale: store.target() });
-            store.forgetScene(scene); setDeleteOpen(false);
-            toast.success(result.deleted ? t('Scene translations deleted.', '影片译文已删除。') : t('No cached translations to delete.', '没有可删除的缓存译文。'));
+            const result = await rpc('translations.delete_scene', { ...(tag ? { entity_type: 'tag' } : {}), id: String(scene.id), target_locale: store.target() });
+            store.forgetScene(scene, tag); setDeleteOpen(false);
+            toast.success(result.deleted ? (tag ? t('Tag translations deleted.', '标签译文已删除。') : t('Scene translations deleted.', '影片译文已删除。')) : t('No cached translations to delete.', '没有可删除的缓存译文。'));
             return result;
           }) }, t('Delete translations', '删除译文')))));
 
@@ -109,7 +110,7 @@
     if (deleteOpen) return null;
     return h(ErrorNotice, { message: action.message, dismiss: action.clear });
   }
-  function BatchActions({ selectedIds, filter }) {
+  function BatchActions({ selectedIds, filter, tag = false }) {
     useRevision(); const t = useText(), action = useAction();
     const [preview, setPreview] = React.useState(null), [open, setOpen] = React.useState(false), [scope, setScope] = React.useState(false);
     const selecting = selectedIds.size > 0, selection = React.useRef(selectedIds), request = React.useRef(0), trigger = React.useRef(null);
@@ -117,25 +118,26 @@
     React.useEffect(() => { selection.current = selectedIds; close(); }, [selectedIds]);
     async function prepare() {
       const version = ++request.current; setScope(selecting); setOpen(true); setPreview(null);
-      const payload = { target_locale: store.target(), fields: store.fields() };
+      const payload = { ...(tag ? { entity_type: 'tag' } : {}), target_locale: store.target(), fields: tag ? store.tagFields() : [...store.fields(), ...store.tagFields()] };
       if (selecting) payload.ids = [...selectedIds];
-      else payload.filter = { filter: filter.makeFindFilter(), scene_filter: filter.makeFilter() };
+      else payload.filter = { filter: filter.makeFindFilter(), [tag ? 'tag_filter' : 'scene_filter']: filter.makeFilter() };
       const result = await action.run(() => rpc('jobs.preview', payload));
       if (request.current === version && selection.current === selectedIds) setPreview(result);
     }
-    const label = selecting ? t('Translate selected', '翻译选中影片') : t('Batch translate', '批量翻译');
+    if (tag && !store.tagFields().length) return null;
+    const label = tag && selecting ? t('Translate selected tags', '翻译选中标签') : selecting ? t('Translate selected', '翻译选中影片') : t('Batch translate', '批量翻译');
     return h(React.Fragment, null,
       h(ButtonGroup, { className: 'mt-batch', tabIndex: -1 }, h(Button, { ref: trigger, type: 'button', variant: 'secondary', disabled: !store.state.config || action.busy, title: label, onClick: prepare }, h(Icon, { icon: icons.faLanguage, className: 'mr-2' }), label)),
       h(Modal, { show: open, onHide: close, restoreFocus: false, onExited: () => { const target = trigger.current?.disabled ? trigger.current.parentElement : trigger.current; target?.focus({ preventScroll: true }); }, backdrop: preview && action.busy ? 'static' : true, keyboard: !(preview && action.busy), 'aria-labelledby': 'mt-batch-title', centered: true },
-        h(Modal.Header, { closeButton: !action.busy }, h(Modal.Title, { id: 'mt-batch-title' }, scope ? t('Translate selected', '翻译选中影片') : t('Batch translate', '批量翻译'))),
+        h(Modal.Header, { closeButton: !action.busy }, h(Modal.Title, { id: 'mt-batch-title' }, tag && scope ? t('Translate selected tags', '翻译选中标签') : scope ? t('Translate selected', '翻译选中影片') : t('Batch translate', '批量翻译'))),
         h(Modal.Body, null,
           !preview && action.busy ? h('p', { role: 'status', className: 'mb-0' }, h('span', { className: 'spinner-border spinner-border-sm mr-2' }), t('Preparing translation preview…', '正在准备翻译预览…')) : null,
           preview ? h('div', { className: 'mt-preview' },
             h('dl', { className: 'row mb-0' },
-              h('dt', { className: 'col-sm-4' }, t('Scope', '范围')), h('dd', { className: 'col-sm-8' }, scope ? t('Selected scenes', '选中的影片') : t('All matching scenes, across every page', '当前结果中的全部影片（包含所有分页）')),
-              h('dt', { className: 'col-sm-4' }, t('Scenes', '影片数量')), h('dd', { className: 'col-sm-8' }, t(`${preview.count} scenes`, `${preview.count} 部影片`)),
+              h('dt', { className: 'col-sm-4' }, t('Scope', '范围')), h('dd', { className: 'col-sm-8' }, tag ? (scope ? t('Selected tags', '选中的标签') : t('All matching tags', '全部符合条件的标签')) : scope ? t('Selected scenes', '选中的影片') : t('All matching scenes, across every page', '当前结果中的全部影片（包含所有分页）')),
+              h('dt', { className: 'col-sm-4' }, tag ? t('Tags','标签数量') : t('Scenes', '影片数量')), h('dd', { className: 'col-sm-8' }, tag ? preview.count : t(`${preview.count} scenes`, `${preview.count} 部影片`)),
               h('dt', { className: 'col-sm-4' }, t('Language', '翻译语言')), h('dd', { className: 'col-sm-8' }, preview.target_locale),
-              h('dt', { className: 'col-sm-4' }, t('Fields', '翻译字段')), h('dd', { className: 'col-sm-8' }, preview.fields.map(field => field === 'title' ? t('Title', '标题') : t('Details', '简介')).join(', '))),
+              h('dt', { className: 'col-sm-4' }, t('Fields', '翻译字段')), h('dd', { className: 'col-sm-8' }, preview.fields.map(field => labelField(field, t)).join(', '))),
             h('p', { className: 'text-muted small mb-0' }, t('The selected fields will be sent to the configured translation service.', '将向配置的翻译服务发送所选字段。'))) : null,
           h(ErrorNotice, { message: action.message })),
         h(Modal.Footer, null,
@@ -181,7 +183,7 @@
     }
     const update = (field, value, onError) => action.run(() => commit({ [field]: value }), onError);
     function row(field, label, help, options = {}) {
-      const id = `mt-setting-${field}`, value = field === 'translate_on_create' ? !!config[field] : config[field], numeric = typeof value === 'number';
+      const id = `mt-setting-${field}`, value = ['translate_on_create', 'translate_tags_on_create'].includes(field) ? !!config[field] : config[field], numeric = typeof value === 'number';
       const multiline = field === 'custom_prompt';
       if (typeof value === 'boolean') {
         return h(api.components.Setting, { key: field, id, heading: label, subHeading: help },
@@ -213,12 +215,17 @@
           h(api.components.Setting, { id: 'mt-setting-scene-label', heading: t('Scene labels in management', '管理页影片显示方式'), subHeading: t('Use scene ID, studio code or original title in task details and translations. Missing labels fall back to scene ID.', '在任务详情和译文中显示影片 ID、工作室代码或原始标题。内容缺失时回退为影片 ID。') },
             h(Form.Control, { as: 'select', className: 'input-control', 'aria-label': t('Scene labels in management', '管理页影片显示方式'), value: config.scene_label || 'id', disabled: action.busy, onChange: e => update('scene_label', e.target.value) },
               ...[['id', t('Scene ID', '影片 ID')], ['code', t('Studio code', '工作室代码')], ['title', t('Title', '标题')]].map(([value, label]) => h('option', { key: value, value }, label)))),
-          h(api.components.Setting, { id: 'mt-setting-fields', heading: t('Translation fields', '翻译字段'), subHeading: t('Used for on-demand, batch and scene translation. Select at least one field.', '用于按需翻译、批量翻译和影片详情翻译，至少选择一项。') },
+          h(api.components.Setting, { id: 'mt-setting-fields', heading: t('Scene translation fields', '影片翻译字段'), subHeading: t('Used for on-demand, batch and scene translation. Select at least one field.', '用于按需翻译、批量翻译和影片详情翻译，至少选择一项。') },
             h('div', { className: 'mt-field-checks' }, ...[['title', t('Title', '标题')], ['details', t('Details', '简介')]].map(([field, label]) =>
               h(Form.Check, { key: field, id: `mt-field-${field}`, type: 'checkbox', label, checked: config.fields.includes(field), disabled: action.busy || (config.fields.length === 1 && config.fields.includes(field)), onChange: event => update('fields', ['title', 'details'].filter(value => value === field ? event.target.checked : config.fields.includes(value))) })))),
-          row('translate_on_create', t('Translate newly added scenes', '入库时自动翻译'), t('Send the selected fields of new scenes to the configured service. Existing scenes are unaffected.', '新影片入库时，将所选字段发送至翻译服务。不会处理已有影片。')),
+          h(api.components.Setting, { id: 'mt-setting-tag-fields', heading: t('Tag translation fields', '标签翻译字段'), subHeading: t('Translating scenes also fills in missing translations for shared tags. Clear both fields to disable tag translation.', '翻译影片时也会补全关联标签的译文，结果全库共享。取消全部勾选可关闭标签翻译。') },
+            h('div', { className: 'mt-field-checks' }, ...[['name', t('Name', '名称')], ['description', t('Description', '简介')]].map(([field, label]) =>
+              h(Form.Check, { key: field, id: `mt-field-${field}`, type: 'checkbox', label, checked: !!config.tag_fields?.includes(field), disabled: action.busy,
+                onChange: event => update('tag_fields', ['name', 'description'].filter(value => value === field ? event.target.checked : config.tag_fields?.includes(value))) })))),
+          row('translate_on_create', t('Translate newly added scenes', '自动翻译新入库影片'), t('Send the selected fields of new scenes to the configured service. Existing scenes are unaffected.', '新影片入库时，将所选字段发送至翻译服务。不会处理已有影片。')),
+          row('translate_tags_on_create', t('Translate newly created tags', '自动翻译新建标签'), t('Translate selected tag fields when a tag is created. Select tag fields above to enable processing.', '新建标签时翻译上方勾选的标签字段。未选择字段时不会提交。')),
           hooksRow,
-          row('auto_translate', t('Translate visible scenes on demand', '浏览时按需翻译'), t('Translate selected visible fields without a valid translation, including earlier failures, in either display mode.', '为可见影片中没有有效译文的所选字段按需翻译，包含历史失败字段，不受原文／译文显示影响。'))),
+          row('auto_translate', t('Translate visible metadata on demand', '浏览时按需翻译'), t('Translate selected visible fields without a valid translation, including earlier failures, in either display mode.', '为可见内容中没有有效译文的所选字段按需翻译，包含历史失败字段，不受原文／译文显示影响。'))),
         group(t('Translation service', '翻译服务'),
           row('base_url', t('API base URL', 'API 基础地址'), t('OpenAI-compatible endpoint accessible from the Stash server.', '填写 Stash 服务器可以访问的 OpenAI 兼容服务地址。'), { placeholder: 'http://host:port/v1' }),
           h(ModelSetting, { onEditing: setEditing, value: config.model, baseURL: config.base_url, disabled: action.busy, onChange: value => { focusField.current = 'model'; return update('model', value); } }),
@@ -259,7 +266,7 @@
     const [loaded, setLoaded] = React.useState(false), [syncError, setSyncError] = React.useState('');
     React.useLayoutEffect(() => { if (panel.current) panel.current.scrollTop = 0; }, [tab]);
     const [page, setPage] = React.useState(1), [totals, setTotals] = React.useState({ jobs: 0, translations: 0 });
-    const [filters, setFilters] = React.useState({ query: '', entity_id: '', target_locale: '' }), [activeFilters, setActiveFilters] = React.useState({});
+    const [filters, setFilters] = React.useState({ query: '', entity_id: '', entity_type: '', target_locale: '' }), [activeFilters, setActiveFilters] = React.useState({});
     const pendingCount = result => result.pending_jobs ?? result.items.filter(job => job.pending > 0 && job.state !== 'cancelled').length;
     const view = React.useRef(null); view.current = { tab, filters: activeFilters };
     async function refresh(nextPage = page, scope = activeFilters) {
@@ -293,7 +300,10 @@
     const operationNotice = key => h(ErrorNotice, { message: operationError?.tab === tab && operationError.key === key ? operationError.message : '', dismiss: () => setOperationError(null) });
     const translationKey = entry => JSON.stringify(entry.key);
     const sceneTooltip = (ref, id) => `${t('Scene ID', '影片 ID')}: ${ref?.id || id}\n${t('Studio code', '工作室代码')}: ${ref?.code || t('Not set', '未填写')}\n${t('Title', '标题')}: ${ref?.title || t('Not set', '未填写')}`;
-    const fieldName = field => field === 'title' ? t('Title', '标题') : t('Details', '简介');
+    const identity = (entry, key = entry.key || entry) => key.entity_type === 'tag'
+      ? h(Link, { to: `/tags/${key.entity_id}`, title: `ID: ${key.entity_id}`, className: 'mt-scene-link' }, entry.tag_name || `${t('Tag', '标签')} #${key.entity_id}`)
+      : h(Link, { to: `/scenes/${key.entity_id}`, className: 'mt-scene-link', title: sceneTooltip(entry.scene_ref, key.entity_id) }, entry.scene_label || key.entity_id);
+    const fieldName = field => labelField(field, t);
     function status(value) {
       const states = {
         preparing: [t('Preparing', '准备中'), 'info'],
@@ -325,7 +335,7 @@
           jobs.length ? table([t('Task ID', '任务 ID'), t('Status', '状态'), t('Language', '语言'), t('Fields', '字段'), t('Created', '创建时间'), t('Actions', '操作')], jobs.map(job => h('tr', { key: job.id, className: 'mt-job' },
             h('td', null, job.library ? h('div', { className: 'small' }, t('Complete library translations', '补全媒体库译文')) : null, h('code', { className: 'mt-task-id', title: job.id }, job.id)),
             h('td', null, status(job.state)), h('td', null, job.target_locale),
-            h('td', null, job.state === 'preparing' && job.library ? h('div', { className: 'small text-muted' }, t(`Queueing scenes: ${job.library.enqueued_scenes}/${job.library.total_scenes}`, `入队影片：${job.library.enqueued_scenes}/${job.library.total_scenes}`)) : null, job.library?.error ? h('div', { className: 'small text-danger' }, job.library.error) : null, h('span', null, `${job.done}/${job.total}`), job.failed > 0 ? h('div', { className: 'text-danger small' }, t(`${job.failed} failed`, `${job.failed} 项失败`)) : null),
+            h('td', null, job.state === 'preparing' && job.library ? h('div', { className: 'small text-muted' }, t(`Queueing items: ${job.library.enqueued_scenes}/${job.library.total_scenes}`, `入队项目：${job.library.enqueued_scenes}/${job.library.total_scenes}`)) : null, job.library?.error ? h('div', { className: 'small text-danger' }, job.library.error) : null, h('span', null, `${job.done}/${job.total}`), job.failed > 0 ? h('div', { className: 'text-danger small' }, t(`${job.failed} failed`, `${job.failed} 项失败`)) : null),
             h('td', { className: 'small' }, new Date(job.created).toLocaleString()),
             h('td', null, h('div', { className: 'mt-actions' },
               h(Busy, { busy: action.busy, onClick: () => setDetailsJob(job) }, t('Details', '详情')),
@@ -335,29 +345,32 @@
         ) : null,
         tab === 'translations' ? h('div', { className: 'content mt-manager-content' },
           h(Form, { className: 'mt-search', onSubmit: event => { event.preventDefault(); setActiveFilters(filters); void run('list', () => refresh(1, filters)); } },
-            ...[['query', t('Search text', '搜索原文或译文')], ['entity_id', t('Scene ID', '影片 ID')], ['target_locale', t('Language', '语言')]].map(([field, label]) =>
+            h(Form.Group, { controlId: 'mt-filter-type' }, h(Form.Label, null, t('Type','类型')),
+              h(Form.Control, { as: 'select', size: 'sm', value: filters.entity_type, onChange: e => setFilters({ ...filters, entity_type: e.target.value }) },
+                h('option', { value: '' }, t('All','全部')), h('option', { value: 'scene' }, t('Scenes','影片')), h('option', { value: 'tag' }, t('Tags','标签')))),
+            ...[['query', t('Search text', '搜索原文或译文')], ['entity_id', t('Object ID', '对象 ID')], ['target_locale', t('Language', '语言')]].map(([field, label]) =>
               h(Form.Group, { key: field, controlId: `mt-filter-${field}` }, h(Form.Label, null, label), h(Form.Control, { size: 'sm', value: filters[field], onChange: event => setFilters(current => ({ ...current, [field]: event.target.value })) }))),
             h(Busy, { type: 'submit', variant: 'primary', busy: action.busy }, h(Icon, { icon: icons.faSearch }), t('Search translations', '搜索译文'))),
           h('p', { className: 'text-muted small' }, t('Translations are cached separately from your library. Deletion clears the cache; on-demand mode may generate it again on a later visit.', '译文缓存独立于媒体库保存。删除会清理缓存；后续浏览时按需翻译可能重新生成。')),
           translations.length ? h('div', { className: 'mt-translations' }, ...translations.map(entry => h('article', { className: 'mt-translation', key: `${entry.key.entity_id}:${entry.key.field}:${entry.key.source_hash}:${entry.key.target_locale}` },
             h('div', { className: 'mt-section-heading' },
-              h('div', { className: 'mt-entry-heading' }, h(Link, { to: `/scenes/${entry.key.entity_id}`, className: 'mt-scene-link', title: sceneTooltip(entry.scene_ref, entry.key.entity_id) }, entry.scene_label || t(`Scene ${entry.key.entity_id}`, `影片 ${entry.key.entity_id}`)), h('span', { className: 'text-muted' }, fieldName(entry.key.field)), h(Badge, { variant: 'secondary' }, entry.key.target_locale)),
+              h('div', { className: 'mt-entry-heading' }, identity(entry), h('span', { className: 'text-muted' }, fieldName(entry.key.field)), h(Badge, { variant: 'secondary' }, entry.key.target_locale)),
               entry.updated ? h('small', { className: 'text-muted' }, new Date(entry.updated).toLocaleString()) : null),
             h('details', { className: 'mt-original' }, h('summary', { className: 'text-muted small' }, t('Original', '原文')), h('p', { className: 'mt-pre mt-2' }, entry.original)),
             h('p', { className: 'mt-pre mb-2' }, entry.unchanged ? entry.original : entry.text),
             h('div', { className: 'mt-actions' },
-              h(Busy, { busy: action.busy, onClick: () => operate(translationKey(entry), () => rpc('translations.retranslate', { ids: [entry.key.entity_id], fields: [entry.key.field], target_locale: entry.key.target_locale })) }, t('Retranslate', '重新翻译')),
+              h(Busy, { busy: action.busy, onClick: () => operate(translationKey(entry), () => rpc('translations.retranslate', { entity_type: entry.key.entity_type, ids: [entry.key.entity_id], fields: [entry.key.field], target_locale: entry.key.target_locale })) }, t('Retranslate', '重新翻译')),
               h(Busy, { variant: 'secondary', busy: action.busy, onClick: () => setDeleteEntry(entry) }, t('Delete translation', '删除译文'))), operationNotice(translationKey(entry)))))
             : loaded ? empty(t('No matching translations.', '暂无匹配的译文。'), t('Create translations or adjust the search filters.', '可先翻译影片，或调整搜索条件。')) : null,
           ) : null),
       h(TaskDialog, { key: detailsJob?.id || 'closed', job: detailsJob ? jobs.find(job => job.id === detailsJob.id) || detailsJob : null, onHide: () => setDetailsJob(null),
-        renderFields: items => table([t('Scene', '影片'), t('Field', '字段'), t('Status', '状态'), t('Attempts', '尝试次数'), t('Error', '错误')], items.map((item, index) => h('tr', { key: index },
-          h('td', null, h(Link, { to: `/scenes/${item.entity_id}`, className: 'mt-scene-link', title: sceneTooltip(item.scene_ref, item.entity_id) }, item.scene_label || item.entity_id)), h('td', null, fieldName(item.field)), h('td', null, status(item.state)),
+        renderFields: items => table([t('Object', '对象'), t('Field', '字段'), t('Status', '状态'), t('Attempts', '尝试次数'), t('Error', '错误')], items.map((item, index) => h('tr', { key: index },
+          h('td', null, identity(item)), h('td', null, fieldName(item.field)), h('td', null, status(item.state)),
           h('td', null, item.attempts), h('td', { className: 'small mt-error' }, item.error || '—')))),
       }),
       h(CleanupDialog, { open: cleanupOpen, onHide: () => setCleanupOpen(false), onComplete: () => { store.invalidate(); syncLists(); } }),
       h(DeleteTranslationDialog, { entry: deleteEntry, onHide: () => setDeleteEntry(null),
-        renderIdentity: entry => h('p', null, h(Link, { to: `/scenes/${entry.key.entity_id}`, className: 'mt-scene-link', title: sceneTooltip(entry.scene_ref, entry.key.entity_id) }, entry.scene_label || entry.key.entity_id), ` · ${fieldName(entry.key.field)} · ${entry.key.target_locale}`),
+        renderIdentity: entry => h('p', null, identity(entry), ` · ${fieldName(entry.key.field)} · ${entry.key.target_locale}`),
         onDeleted: entry => { setTranslations(current => current.filter(item => translationKey(item) !== translationKey(entry))); setTotals(current => ({ ...current, translations: Math.max(0, current.translations - 1) })); store.invalidate(); syncLists(); },
         onExited: () => { if (document.activeElement === document.body) document.getElementById('mt-filter-query')?.focus({ preventScroll: true }); },
       }),
@@ -377,5 +390,5 @@
       children: React.Children.map(element.props.children, child => React.isValidElement(child) ? React.cloneElement(child, null, label) : child),
     });
   }
-  return { Toolbar, TaskEventsBridge, LibraryActions, RecoveryTaskSetting, Settings, Manager, SceneActions, SceneActionsProvider, SceneMenuActions, SceneFeedback, BatchActions };
+  return { SceneActionContext, Toolbar, TaskEventsBridge, LibraryActions, RecoveryTaskSetting, Settings, Manager, SceneActions, SceneActionsProvider, SceneMenuActions, SceneFeedback, BatchActions };
 });
